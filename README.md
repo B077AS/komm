@@ -16,6 +16,10 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue">
 </p>
 
+<p align="center">
+  <img src=".github/assets/chat-poll.png" alt="Komm: a text channel with a poll, voice rooms and the member list" width="900">
+</p>
+
 ---
 
 ## What is Komm?
@@ -41,14 +45,47 @@ This repo is the app everyone actually looks at: a native-feeling JavaFX desktop
 - **Video** - camera support in voice channels
 - **Rich text chat** - channels and DMs with editing, deletion, emoji reactions, typing indicators, GIF search, file attachments and unread/read state
 - **Code snippets** - dedicated code blocks with automatic language detection and syntax highlighting (Java, JavaScript, Python, Go, HTML, CSS)
+
+<p align="center">
+  <img src=".github/assets/chat.png" alt="A text channel with images, replies, reactions, mentions and a poll" width="900">
+</p>
+
 - **Soundboards** - server-wide soundboards plus your own personal one, triggered by click or global hotkey
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/code-snippet.png" alt="A highlighted Java code snippet in a channel" width="100%"></td>
+    <td width="50%"><img src=".github/assets/soundboard.png" alt="The server soundboard, open during a voice call" width="100%"></td>
+  </tr>
+</table>
+
 - **Friends & DMs** - friend requests, direct messages and pokes, delivered over the hub WebSocket wherever you are
+
+<p align="center">
+  <img src=".github/assets/direct-messages.png" alt="The home page: your servers, your conversations and a direct message" width="900">
+</p>
+
 - **Roles & permissions** - the client renders custom roles and enforces fine-grained per-channel permissions with bitmask speed
 - **Moderation tools** - kick, ban, server mute/deafen, move members between voice channels - right from the member list
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/permissions.png" alt="Server settings: roles and their permissions" width="100%"></td>
+    <td width="50%"><img src=".github/assets/moderation-menu.png" alt="The moderation menu on a member of a voice channel" width="100%"></td>
+  </tr>
+</table>
+
 - **Global hotkeys** - mute, deafen and soundboard triggers work system-wide (JNativeHook), even while you're in a game. Fully rebindable
 - **Connection insight** - live ping graphs and packet-loss tracking for you and everyone in your voice channel
 - **Themes** - light and dark themes (AtlantaFX), with Windows system-theme detection
 - **Invite links** - `komm://` protocol handler registered on install, so invite links open straight in the app
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/chat-light.png" alt="The light theme" width="100%"></td>
+    <td width="50%"><img src=".github/assets/settings-appearance.png" alt="Appearance settings with the themes and accent colours" width="100%"></td>
+  </tr>
+</table>
 
 ## Architecture
 

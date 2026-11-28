@@ -67,16 +67,20 @@ public class AvatarPreviewWidget extends VBox {
 
     private final int previewSize;
     private final boolean uploadAllowed;
+    private final String title;
 
+    /** @param title heading above the picture and in the file chooser; defaults to "Server Avatar". */
     @Builder(builderMethodName = "configure" )
     public static AvatarPreviewWidget create(
             int previewSize,
             byte[] initialBytes,
             String initialFormat,
             String letterFallbackName,
-            boolean allowUpload
+            boolean allowUpload,
+            String title
     ) {
-        return new AvatarPreviewWidget(previewSize, initialBytes, initialFormat, letterFallbackName, allowUpload);
+        return new AvatarPreviewWidget(previewSize, initialBytes, initialFormat, letterFallbackName, allowUpload,
+                title != null ? title : "Server Avatar" );
     }
 
     private AvatarPreviewWidget(
@@ -84,16 +88,18 @@ public class AvatarPreviewWidget extends VBox {
             byte[] initialBytes,
             String initialFormat,
             String letterFallbackName,
-            boolean allowUpload
+            boolean allowUpload,
+            String title
     ) {
         super(10);
         this.previewSize = previewSize;
         this.uploadAllowed = allowUpload;
+        this.title = title;
 
         setAlignment(Pos.CENTER);
 
         // ── Section label ──
-        Label sectionLabel = new Label("Server Avatar" );
+        Label sectionLabel = new Label(title);
         sectionLabel.setStyle(
                 "-fx-font-size: 11px; -fx-font-weight: bold;" +
                         "-fx-text-fill: -color-fg-muted; -fx-letter-spacing: 0.06em;" );
@@ -308,7 +314,7 @@ public class AvatarPreviewWidget extends VBox {
 
     private void handleUpload() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Select Server Avatar" );
+        chooser.setTitle("Select " + title);
         chooser.getExtensionFilters()
                 .add(new FileChooser.ExtensionFilter("Image Files", "*.png", "*.jpg", "*.jpeg" ));
 
