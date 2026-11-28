@@ -16,6 +16,10 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue">
 </p>
 
+<p align="center">
+  <img src=".github/assets/chat-poll.png" alt="Komm: a text channel with a poll, voice rooms and the member list" width="900">
+</p>
+
 ---
 
 ## What is Komm?
@@ -41,14 +45,47 @@ This repo is the app everyone actually looks at: a native-feeling JavaFX desktop
 - **Video** - camera support in voice channels
 - **Rich text chat** - channels and DMs with editing, deletion, emoji reactions, typing indicators, GIF search, file attachments and unread/read state
 - **Code snippets** - dedicated code blocks with automatic language detection and syntax highlighting (Java, JavaScript, Python, Go, HTML, CSS)
+
+<p align="center">
+  <img src=".github/assets/chat.png" alt="A text channel with images, replies, reactions, mentions and a poll" width="900">
+</p>
+
 - **Soundboards** - server-wide soundboards plus your own personal one, triggered by click or global hotkey
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/code-snippet.png" alt="A highlighted Java code snippet in a channel" width="100%"></td>
+    <td width="50%"><img src=".github/assets/soundboard.png" alt="The server soundboard, open during a voice call" width="100%"></td>
+  </tr>
+</table>
+
 - **Friends & DMs** - friend requests, direct messages and pokes, delivered over the hub WebSocket wherever you are
+
+<p align="center">
+  <img src=".github/assets/direct-messages.png" alt="The home page: your servers, your conversations and a direct message" width="900">
+</p>
+
 - **Roles & permissions** - the client renders custom roles and enforces fine-grained per-channel permissions with bitmask speed
 - **Moderation tools** - kick, ban, server mute/deafen, move members between voice channels - right from the member list
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/permissions.png" alt="Server settings: roles and their permissions" width="100%"></td>
+    <td width="50%"><img src=".github/assets/moderation-menu.png" alt="The moderation menu on a member of a voice channel" width="100%"></td>
+  </tr>
+</table>
+
 - **Global hotkeys** - mute, deafen and soundboard triggers work system-wide (JNativeHook), even while you're in a game. Fully rebindable
 - **Connection insight** - live ping graphs and packet-loss tracking for you and everyone in your voice channel
 - **Themes** - light and dark themes (AtlantaFX), with Windows system-theme detection
 - **Invite links** - `komm://` protocol handler registered on install, so invite links open straight in the app
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/chat-light.png" alt="The light theme" width="100%"></td>
+    <td width="50%"><img src=".github/assets/settings-appearance.png" alt="Appearance settings with the themes and accent colours" width="100%"></td>
+  </tr>
+</table>
 
 ## Architecture
 
@@ -101,7 +138,7 @@ Voice and video run on a dedicated daemon thread (`webrtc-mta-thread`) using nat
 
 On Linux, screen sharing works natively on Wayland via webrtc-java's built-in PipeWire/xdg-desktop-portal support - no XWayland workarounds needed.
 
-**Screen-share encoding.** The peer-connection factory uses webrtc-java's hardware-first encoder factory: for each codec the GPU encoder goes first where the machine has one, with the software encoder of the same codec as automatic fallback. The share modal's *Encoder* row (`VideoCodecChoice`) picks the codec and with it GPU vs CPU - **Auto** (default: GPU H.264 when available, else CPU VP8), **H.264 · GPU** / **AV1 · GPU** (only listed where this machine encodes them in hardware), **VP9 · CPU**, **VP8 · CPU**. The choice is applied as the screen-share transceiver's codec preference and declared to LiveKit in the `AddTrackRequest`; the log shows the encoder actually in use (`[ScreenShare] Encoder in use: …`). Decoding stays in software by default - GPU-decoded frames are copied back to RAM, which measured slower at stream sizes (opt in with `-Dkomm.video.hardwareDecode=true`); `-Dkomm.video.hardware=false` turns hardware codecs off entirely.
+**Screen-share encoding.** The peer-connection factory uses webrtc-java's hardware-first encoder factory: for each codec the GPU encoder goes first where the machine has one, with the software encoder of the same codec as automatic fallback. The share modal's *Encoder* row (`VideoCodecChoice`) picks the codec and with it GPU vs CPU - **Auto** (default: GPU H.264 when available, else CPU VP8), **H.264 · GPU** / **AV1 · GPU** (only listed where this machine encodes them in hardware), **VP9 · CPU**, **VP8 · CPU**. The choice is applied as the screen-share transceiver's codec preference and declared to LiveKit in the `AddTrackRequest`; in an end-to-end encrypted call **Auto** never picks H.264 (its packetizer can't carry SFrame) and uses AV1 · GPU or VP8 instead, but H.264 can still be chosen explicitly: that share's video is then sent *unencrypted* (marked "not encrypted" with a warning in the modal, declared without encryption in the `AddTrackRequest`; voice, camera and share audio stay encrypted), and receivers let H.264/H.265 frames through their SFrame decryptor (`VoiceE2ee.createDecryptor`); the log shows the encoder actually in use (`[ScreenShare] Encoder in use: …`). Decoding stays in software by default - GPU-decoded frames are copied back to RAM, which measured slower at stream sizes (opt in with `-Dkomm.video.hardwareDecode=true`); `-Dkomm.video.hardware=false` turns hardware codecs off entirely.
 
 **Only watched streams are received.** Everyone in a voice channel is auto-subscribed to every track, so the client tells the SFU (`UpdateTrackSettings{disabled}`) to stop forwarding every screen share you aren't watching and to resume (with a fresh key frame) when you open it - no download or decode cost for streams you don't look at.
 
@@ -259,7 +296,7 @@ On first launch the client creates its app data directory - `%APPDATA%\Komm` on 
 
 **How do updates work?** On every start the launcher checks this repo's latest GitHub release and downloads only the parts that changed (client, launcher, Java runtime), then the jpack stub swaps them in and starts the new version (see [How updates work](#how-updates-work-jpack)). No hub involved in either direction - install once, forget about it.
 
-**Does screen sharing use my GPU?** Yes, by default: *Auto* encodes with your graphics card's H.264 encoder where there is one and falls back to the CPU (VP8) otherwise. You can pick the encoder yourself in the share dialog's *Quality* tab.
+**Does screen sharing use my GPU?** Yes, by default: *Auto* encodes with your graphics card's H.264 encoder where there is one and falls back to the CPU (VP8) otherwise. You can pick the encoder yourself in the share dialog's *Quality* tab, which remembers your last resolution, frame rate and encoder. In an end-to-end encrypted call H.264 can't be encrypted: *Auto* uses AV1 (GPU) or VP8 there, and choosing H.264 yourself sends that screen share's video unencrypted (the dialog warns you).
 
 ## License
 

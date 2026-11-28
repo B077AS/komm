@@ -66,6 +66,7 @@ public class EditUserModal extends HBox {
                 ? (user.getAvatarImageFormat() != null ? user.getAvatarImageFormat() : "png") : null;
 
         AvatarPreviewWidget avatarWidget = AvatarPreviewWidget.configure()
+                .title("Avatar")
                 .previewSize(160)
                 .allowUpload(true)
                 .initialBytes(imageBytes)
