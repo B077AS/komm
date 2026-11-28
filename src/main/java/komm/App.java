@@ -208,6 +208,10 @@ public class App extends Application {
             if (rememberMe && token != null) KommUtils.saveRefreshToken(token);
         });
 
+        // Created here, started later on its own thread: the home page reads it as soon as it is built, which after
+        // an auto-login can be before that thread has run at all.
+        webrtcRoomClient = new WebrtcRoomClient();
+
         if (tryAutoLogin()) {
             Platform.runLater(() -> {
                 App.changePage(App.getOrCreateHomePage());
@@ -337,9 +341,9 @@ public class App extends Application {
     }
 
     private void initializeWebRTCDelayed() {
+        WebrtcRoomClient client = webrtcRoomClient;
         webRtcThread = new Thread(() -> {
-            webrtcRoomClient = new WebrtcRoomClient();
-            webrtcRoomClient.start();
+            client.start();
             log.debug("WebRTC Initialization complete");
         });
         webRtcThread.setName("webrtc-mta-thread");

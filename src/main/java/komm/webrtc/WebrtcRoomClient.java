@@ -93,7 +93,7 @@ public class WebrtcRoomClient {
     private HeadlessAudioDeviceModule audioDeviceModule;
     /** Receives PCM pushed by UserAudioPipeline and presents it as a WebRTC audio track. */
     private CustomAudioSource customAudioSource;
-    private AudioTrack localAudioTrack;
+    private volatile AudioTrack localAudioTrack;
     /** Separate track for soundboard audio — lets LiveKit drive speaking rings naturally. */
     private CustomAudioSource soundboardAudioSource;
     private AudioTrack soundboardTrack;
@@ -257,7 +257,8 @@ public class WebrtcRoomClient {
         if (videoDecoders != null) factoryBuilder.setVideoDecoderFactory(videoDecoders);
         factory = factoryBuilder.build();
         localAudioTrack = factory.createAudioTrack(AUDIO_TRACK_CID, customAudioSource);
-        localAudioTrack.setEnabled(true);
+        // The UI may have muted the mic while we were still starting.
+        localAudioTrack.setEnabled(!micMuted);
 
         soundboardAudioSource = new CustomAudioSource();
         soundboardTrack = factory.createAudioTrack(SOUNDBOARD_TRACK_CID, soundboardAudioSource);
