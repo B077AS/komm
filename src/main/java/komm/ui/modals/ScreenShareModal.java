@@ -460,7 +460,16 @@ public class ScreenShareModal extends HBox {
                 ? "Encoded by your graphics card — lowest CPU usage. Falls back to the CPU if the GPU encoder fails."
                 : "Encoded on the CPU (" + c.getDisplayName() + "). Higher resolutions and frame rates cost noticeably more CPU.";
         if (choice == VideoCodecChoice.AUTO) {
-            base = (c.isHardwareEncoded() ? "Uses your GPU. " : "No supported GPU encoder found, uses the CPU. ") + base;
+            String why;
+            if (c.isHardwareEncoded()) {
+                why = "Uses your GPU. ";
+            } else if (e2ee && VideoCodecChoice.H264.isHardwareEncoded()) {
+                // There is a GPU encoder, just none Auto may use in an encrypted call.
+                why = "No GPU encoder here works with end-to-end encryption, uses the CPU. ";
+            } else {
+                why = "No supported GPU encoder found, uses the CPU. ";
+            }
+            base = why + base;
         }
         if (choice.sendsUnencrypted(e2ee)) {
             return "This call is end-to-end encrypted, but H.264 can't be: your shared screen's video will be sent "

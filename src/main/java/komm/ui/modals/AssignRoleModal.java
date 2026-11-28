@@ -357,6 +357,7 @@ public class AssignRoleModal extends HBox {
         usernameLbl.setText(cached.username());
 
         AvatarPreviewWidget widget = AvatarPreviewWidget.configure()
+                .title("Avatar")
                 .previewSize(96)
                 .allowUpload(false)
                 .initialBytes(cached.avatar())
