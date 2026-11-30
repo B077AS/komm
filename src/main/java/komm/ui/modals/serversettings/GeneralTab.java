@@ -169,6 +169,7 @@ public class GeneralTab implements ServerSettingsTab {
         installationDisplayField.setPromptText("Loading…");
 
         serverNameField.textProperty().addListener((obs, o, n) -> ctx.refreshSaveButton());
+        ctx.avatarWidget().setNameSource(serverNameField.textProperty());
 
         if (!allowEdit) {
             serverNameField.setEditable(false);
