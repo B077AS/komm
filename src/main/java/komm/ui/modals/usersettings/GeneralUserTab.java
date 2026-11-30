@@ -259,6 +259,7 @@ public class GeneralUserTab implements UserSettingsTab {
         statusEditor.statusEmojiUnifiedProperty().addListener((obs, o, n) -> ctx.refreshSaveButton());
         statusCombo.valueProperty().addListener((obs, o, n) -> ctx.refreshSaveButton());
         ctx.avatarWidget().setOnUpload(ctx::refreshSaveButton);
+        ctx.avatarWidget().setNameSource(usernameField.textProperty());
     }
 
     private void refreshProfileSection() {

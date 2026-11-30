@@ -2616,3 +2616,59 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 	-fx-icon-size: 30px;
 }
 
+/* ── Preset avatars: picker tiles, chips and swatches ───────────────────── */
+.button.avatar-tile, .button.avatar-chip, .button.avatar-swatch {
+	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
+	-fx-background-color: transparent;
+	-fx-background-radius: 3px;
+	-fx-border-color: -color-border-subtle;
+	-fx-border-radius: 3px;
+	-fx-border-width: 1px;
+	-fx-text-fill: -color-fg-default;
+	-fx-opacity: 1;
+}
+
+.button.avatar-tile {
+	-fx-padding: 6px 0 4px 0;
+	-fx-graphic-text-gap: 4px;
+	-fx-font-size: 10px;
+	-fx-text-fill: -color-fg-muted;
+}
+
+.button.avatar-chip {
+	-fx-padding: 5px 14px 5px 14px;
+	-fx-font-size: 12px;
+	-fx-font-weight: bold;
+}
+
+.button.avatar-swatch {
+	-fx-padding: 2px;
+	-fx-border-color: transparent;
+	-fx-border-width: 2px;
+	-fx-border-radius: 100px;
+	-fx-background-radius: 100px;
+}
+
+.button.avatar-tile:hover, .button.avatar-chip:hover {
+	-fx-background-color: -color-overlay-3;
+	-fx-border-color: -color-border-default;
+	-fx-text-fill: -color-fg-default;
+}
+
+.button.avatar-swatch:hover {
+	-fx-background-color: -color-overlay-3;
+	-fx-border-color: -color-border-default;
+}
+
+.button.avatar-tile:selected, .button.avatar-chip:selected {
+	-fx-background-color: -color-accent-subtle;
+	-fx-border-color: -color-accent-emphasis;
+}
+
+.button.avatar-chip:selected {
+	-fx-text-fill: -color-accent-fg;
+}
+
+.button.avatar-swatch:selected {
+	-fx-border-color: -color-fg-default;
+}
