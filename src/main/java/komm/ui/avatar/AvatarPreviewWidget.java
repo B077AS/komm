@@ -1,12 +1,13 @@
 package komm.ui.avatar;
 
-import atlantafx.base.theme.Styles;
+import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -23,15 +24,19 @@ import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignI;
 
+import komm.App;
 import komm.ui.customnodes.CustomNotification;
+import komm.ui.modals.AvatarPickerModal;
 import komm.ui.utils.FileChooserUtil;
-import komm.ui.avatar.AvatarColor;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
 public class AvatarPreviewWidget extends VBox {
@@ -49,6 +54,9 @@ public class AvatarPreviewWidget extends VBox {
     @Getter
     private String imageFormat;
     private boolean hasNewUpload = false;
+    /** The preset chosen this session; null when the picture is an upload or the stored one. */
+    private AvatarDesign preset;
+    private ObservableValue<String> nameSource;
 
     private double zoom = 1.0;
     private double xOff = 0.0;
@@ -57,10 +65,10 @@ public class AvatarPreviewWidget extends VBox {
 
     // ── UI nodes ──────────────────────────────────────────────────────────────
     private final ImageView avatarPreview;
-    private final StackPane placeholderSlot;
+    private StackPane placeholderSlot;
     private final StackPane previewWrapper;
     private final Label hintLabel;
-    private final HBox buttonRow;
+    private final FlowPane buttonRow;
     private final Button recenterButton;
 
     private Runnable onUploadCallback;
@@ -68,8 +76,14 @@ public class AvatarPreviewWidget extends VBox {
     private final int previewSize;
     private final boolean uploadAllowed;
     private final String title;
+    private final boolean userAvatar;
+    private final String fallbackName;
 
-    /** @param title heading above the picture and in the file chooser; defaults to "Server Avatar". */
+    /**
+     * @param title      heading above the picture and in the file chooser; defaults to "Server Avatar".
+     * @param userAvatar true for a person's avatar, false (default) for a server's.
+     * @param startWithPreset begin with the standard preset selected and offer to shuffle it.
+     */
     @Builder(builderMethodName = "configure" )
     public static AvatarPreviewWidget create(
             int previewSize,
@@ -77,10 +91,12 @@ public class AvatarPreviewWidget extends VBox {
             String initialFormat,
             String letterFallbackName,
             boolean allowUpload,
-            String title
+            String title,
+            boolean userAvatar,
+            boolean startWithPreset
     ) {
         return new AvatarPreviewWidget(previewSize, initialBytes, initialFormat, letterFallbackName, allowUpload,
-                title != null ? title : "Server Avatar" );
+                title != null ? title : "Server Avatar", userAvatar, startWithPreset);
     }
 
     private AvatarPreviewWidget(
@@ -89,12 +105,16 @@ public class AvatarPreviewWidget extends VBox {
             String initialFormat,
             String letterFallbackName,
             boolean allowUpload,
-            String title
+            String title,
+            boolean userAvatar,
+            boolean startWithPreset
     ) {
         super(10);
         this.previewSize = previewSize;
         this.uploadAllowed = allowUpload;
         this.title = title;
+        this.userAvatar = userAvatar;
+        this.fallbackName = letterFallbackName;
 
         setAlignment(Pos.CENTER);
 
@@ -111,12 +131,7 @@ public class AvatarPreviewWidget extends VBox {
         previewWrapper.setPrefSize(previewSize, previewSize);
         previewWrapper.setMinSize(previewSize, previewSize);
         previewWrapper.setMaxSize(previewSize, previewSize);
-        previewWrapper.setStyle(
-                "-fx-border-color: -color-accent-7;" +
-                        "-fx-border-width: " + BORDER_WIDTH + "px;" +
-                        "-fx-border-radius: " + (previewSize / 2) + "px;" +
-                        "-fx-background-radius: " + (previewSize / 2) + "px;" +
-                        "-fx-background-color: -color-bg-default;" );
+        previewWrapper.setStyle(ringStyle());
 
         Circle clip = new Circle(previewSize / 2.0, previewSize / 2.0, previewSize / 2.0 - 2);
 
@@ -137,20 +152,24 @@ public class AvatarPreviewWidget extends VBox {
         hintLabel.setManaged(false);
 
         // ── Button row ──
-        buttonRow = new HBox(8);
+        // Wraps, so a third or fourth button never gets squeezed in the narrow side columns.
+        buttonRow = new FlowPane(8, 8);
         buttonRow.setAlignment(Pos.CENTER);
 
-        recenterButton = new Button("Reset", new FontIcon(MaterialDesignC.CROSSHAIRS_GPS));
-        recenterButton.setFocusTraversable(false);
-        recenterButton.getStyleClass().add(Styles.SMALL);
-        recenterButton.setOnAction(e -> resetAdjustments());
+        recenterButton = chipButton("Reset", this::resetAdjustments);
 
         if (uploadAllowed) {
-            Button uploadButton = new Button("Upload", new FontIcon(MaterialDesignI.IMAGE_PLUS));
-            uploadButton.setFocusTraversable(false);
-            uploadButton.getStyleClass().add(Styles.SMALL);
-            uploadButton.setOnAction(e -> handleUpload());
-            buttonRow.getChildren().add(uploadButton);
+            Button uploadButton = chipButton("Upload", this::handleUpload);
+            if (startWithPreset) {
+                // Tighter, so all three fit in one row.
+                buttonRow.setHgap(6);
+                buttonRow.getChildren().addAll(
+                        chipButton("Shuffle", this::shufflePreset),
+                        chipButton("Customize", this::openPicker),
+                        uploadButton);
+            } else {
+                buttonRow.getChildren().addAll(uploadButton, chipButton("Presets", this::openPicker));
+            }
 
             setupMouseInteractions();
         }
@@ -158,6 +177,17 @@ public class AvatarPreviewWidget extends VBox {
         getChildren().addAll(sectionLabel, previewWrapper, hintLabel, buttonRow);
 
         applyInitialState(initialBytes, initialFormat, letterFallbackName);
+
+        if (uploadAllowed && startWithPreset) applyPreset(AvatarDesign.standard());
+    }
+
+    /** The same chip as the preset picker's own options. */
+    private static Button chipButton(String text, Runnable action) {
+        Button button = new Button(text);
+        button.setFocusTraversable(false);
+        button.getStyleClass().add("avatar-chip");
+        button.setOnAction(e -> action.run());
+        return button;
     }
 
     private void applyInitialState(byte[] initialBytes, String initialFormat, String letterFallbackName) {
@@ -171,9 +201,7 @@ public class AvatarPreviewWidget extends VBox {
                     imageLoaded = true;
                     hasNewUpload = false;
 
-                    placeholderSlot.setVisible(false);
-                    placeholderSlot.setManaged(false);
-                    avatarPreview.setVisible(true);
+                    showPicture();
                     resetAdjustments();
                 }
             } catch (IOException e) {
@@ -185,6 +213,7 @@ public class AvatarPreviewWidget extends VBox {
             StackPane tile = buildLetterTile(letterFallbackName);
             int idx = previewWrapper.getChildren().indexOf(placeholderSlot);
             previewWrapper.getChildren().set(idx, tile);
+            placeholderSlot = tile;
             previewWrapper.setStyle(
                     "-fx-background-radius: " + (previewSize / 2) + "px;" +
                             "-fx-background-color: transparent;" );
@@ -199,19 +228,28 @@ public class AvatarPreviewWidget extends VBox {
         this.onUploadCallback = callback;
     }
 
+    /** Live name for the monogram preset, e.g. the name field next to this widget. */
+    public void setNameSource(ObservableValue<String> source) {
+        this.nameSource = source;
+        source.addListener((obs, was, now) -> {
+            if (preset != null && preset.symbol() == AvatarSymbol.MONOGRAM) renderPreset();
+        });
+    }
+
     /**
-     * True only when the user has uploaded a new image this session.
+     * True only when the user has uploaded or picked a new picture this session.
      */
     public boolean hasNewUpload() {
         return hasNewUpload;
     }
 
     /**
-     * Returns the cropped, square-scaled image bytes at the current zoom/offset.
+     * Returns the picked preset as a PNG, or the cropped, square-scaled upload at the current zoom/offset.
      *
-     * @throws IllegalStateException if no image has been uploaded this session
+     * @throws IllegalStateException if there is no picture to return
      */
     public byte[] getFinalImageBytes() {
+        if (preset != null) return AvatarArt.png(preset, currentName());
         if (originalImage == null) throw new IllegalStateException("No image loaded");
         try {
             BufferedImage cropped = AvatarImageUtils.cropAndScale(originalImage, previewSize, zoom, xOff, yOff);
@@ -221,6 +259,65 @@ public class AvatarPreviewWidget extends VBox {
         } catch (IOException e) {
             throw new IllegalStateException("Failed to encode avatar image", e);
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Presets
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private void openPicker() {
+        AvatarDesign initial = preset != null ? preset : AvatarDesign.standard();
+        App.showModal(new AvatarPickerModal(userAvatar, currentName(), initial, this::applyPreset));
+    }
+
+    private void applyPreset(AvatarDesign design) {
+        preset = design;
+        originalImage = null;
+        imageFormat = "png";
+        hasNewUpload = true;
+
+        showPicture();
+        // A preset has nothing to zoom or reposition.
+        hintLabel.setVisible(false);
+        hintLabel.setManaged(false);
+        buttonRow.getChildren().remove(recenterButton);
+
+        renderPreset();
+        if (onUploadCallback != null) onUploadCallback.run();
+    }
+
+    private void renderPreset() {
+        // Rendered at twice the display size so it stays sharp on scaled screens.
+        avatarPreview.setImage(AvatarArt.image(preset, currentName(), previewSize * 2));
+    }
+
+    private void shufflePreset() {
+        List<AvatarSymbol> symbols = new ArrayList<>(List.of(AvatarSymbol.values()));
+        symbols.remove(AvatarSymbol.MONOGRAM);
+        if (preset != null) symbols.remove(preset.symbol());
+        List<AvatarDesign.Palette> palettes = AvatarDesign.Palette.gradients();
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        applyPreset(AvatarDesign.of(symbols.get(random.nextInt(symbols.size())),
+                palettes.get(random.nextInt(palettes.size()))));
+    }
+
+    private String currentName() {
+        return nameSource != null ? nameSource.getValue() : fallbackName;
+    }
+
+    private void showPicture() {
+        placeholderSlot.setVisible(false);
+        placeholderSlot.setManaged(false);
+        avatarPreview.setVisible(true);
+        previewWrapper.setStyle(ringStyle());
+    }
+
+    private String ringStyle() {
+        return "-fx-border-color: -color-accent-7;" +
+                "-fx-border-width: " + BORDER_WIDTH + "px;" +
+                "-fx-border-radius: " + (previewSize / 2) + "px;" +
+                "-fx-background-radius: " + (previewSize / 2) + "px;" +
+                "-fx-background-color: -color-bg-default;";
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -305,7 +402,7 @@ public class AvatarPreviewWidget extends VBox {
     }
 
     private boolean isInteractable() {
-        return hasNewUpload && originalImage != null && avatarPreview.isVisible();
+        return preset == null && hasNewUpload && originalImage != null && avatarPreview.isVisible();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -328,16 +425,16 @@ public class AvatarPreviewWidget extends VBox {
         }
 
         try {
-            imageFormat = file.getName().toLowerCase().endsWith(".png" ) ? "png" : "jpeg";
-            originalImage = ImageIO.read(file);
+            BufferedImage chosen = ImageIO.read(file);
 
-            if (originalImage != null) {
+            if (chosen != null) {
+                originalImage = chosen;
+                imageFormat = file.getName().toLowerCase().endsWith(".png" ) ? "png" : "jpeg";
+                preset = null;
                 hasNewUpload = true;
                 if (onUploadCallback != null) onUploadCallback.run();
 
-                placeholderSlot.setVisible(false);
-                placeholderSlot.setManaged(false);
-                avatarPreview.setVisible(true);
+                showPicture();
                 hintLabel.setVisible(true);
                 hintLabel.setManaged(true);
 

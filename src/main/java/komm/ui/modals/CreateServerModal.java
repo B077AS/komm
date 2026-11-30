@@ -72,6 +72,7 @@ public class CreateServerModal extends HBox {
         avatarWidget = AvatarPreviewWidget.configure()
                 .previewSize(190)
                 .allowUpload(true)
+                .startWithPreset(true)
                 .build();
 
         VBox avatarPane = createAvatarPane();
@@ -102,7 +103,7 @@ public class CreateServerModal extends HBox {
 
     private VBox createAvatarPane() {
         VBox pane = new VBox(16);
-        pane.setPadding(new Insets(32, 28, 32, 28));
+        pane.setPadding(new Insets(32, 12, 32, 12));
         pane.setAlignment(Pos.CENTER);
         pane.setPrefWidth(290);
         pane.setMinWidth(290);
@@ -128,7 +129,7 @@ public class CreateServerModal extends HBox {
 
         Label title = new Label("Create New Server" );
         title.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;" );
-        Label subtitle = new Label("Configure your server below - avatar is optional." );
+        Label subtitle = new Label("Configure your server below. An avatar is already picked for you." );
         subtitle.setStyle("-fx-font-size: 11px; -fx-text-fill: -color-fg-muted;" );
 
         VBox titleGroup = new VBox(2, title, subtitle);
@@ -155,6 +156,7 @@ public class CreateServerModal extends HBox {
         serverNameField = EmojiFilterTextField.maxLength(100);
         serverNameField.setPromptText("e.g. My Gaming Server" );
         serverNameField.setMaxWidth(Double.MAX_VALUE);
+        avatarWidget.setNameSource(serverNameField.textProperty());
         VBox nameGroup = new VBox(6, nameLabel, serverNameField);
 
         Label installLabel = new Label("Installation" );
