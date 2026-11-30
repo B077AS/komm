@@ -781,8 +781,9 @@ public class WebrtcRoomClient {
         }
 
         VideoCodecChoice codec = (selection.getCodec() != null ? selection.getCodec() : VideoCodecChoice.AUTO)
-                .resolve(isE2eeActive());
-        screenShareClient.startSharing(selection.getSourceId(), selection.isWindow(), selection.getQuality(), codec);
+                .resolve();
+        screenShareClient.startSharing(selection.getSourceId(), selection.isWindow(), selection.getQuality(), codec,
+                selection.getContentMode());
     }
 
     public void stopScreenShare() {
@@ -917,6 +918,53 @@ public class WebrtcRoomClient {
             UserVoiceReceiver r = userIdToScreenAudioReceiver.get(uid);
             if (r != null) r.setActive(active && !mutedStreamAudioUsers.contains(uid));
         } catch (IllegalArgumentException ignored) {}
+    }
+
+    // ── Stream playback ───────────────────────────────────────────────────────
+
+    /** How long watched streams are held back when smoother playback is on. */
+    private static final double SMOOTH_PLAYBACK_DELAY_MS = 300;
+
+    /** Turns smoother playback of watched streams on or off, for this call and the ones to come. */
+    public void setSmoothStreamPlayback(boolean smooth) {
+        UserSettings.getInstance().setSmoothStreamPlayback(smooth);
+        submitChannelOp(this::applyStreamPlayoutDelay);
+    }
+
+    /**
+     * Gives the jitter buffers of the incoming screen shares (video and their audio, so the two
+     * stay together) the delay the setting asks for, and every other receiver WebRTC's own. Runs
+     * on the channel executor, so the subscriber connection can't be closed underneath it.
+     */
+    private void applyStreamPlayoutDelay() {
+        RTCPeerConnection pc = subscriberPc;
+        if (pc == null) return;
+        Double delay = UserSettings.getInstance().isSmoothStreamPlayback() ? SMOOTH_PLAYBACK_DELAY_MS : null;
+        for (RTCRtpTransceiver transceiver : pc.getTransceivers()) {
+            RTCRtpReceiver receiver = null;
+            MediaStreamTrack track = null;
+            try {
+                String mid = transceiver.getMid();
+                AudioSlot slot = mid == null ? null : audioSlotsByMid.get(mid);
+                // These wrappers are our own; the ones set up in onTrack aren't touched by disposing them.
+                receiver = transceiver.getReceiver();
+                track = receiver.getTrack();
+                boolean streamMedia = track instanceof VideoTrack
+                        || (slot != null && slot.kind() == AudioSlotKind.SCREEN_AUDIO);
+                receiver.setJitterBufferTarget(streamMedia ? delay : null);
+            } catch (Throwable t) {
+                log.warn("[Subscriber] Could not set the playout delay: {}", t.toString());
+            } finally {
+                if (track != null) { try { track.dispose(); } catch (Throwable ignored) {} }
+                if (receiver != null) { try { receiver.dispose(); } catch (Throwable ignored) {} }
+                try { transceiver.dispose(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    /** For a track that just arrived: only needed while smoother playback is on. */
+    private void applyStreamPlayoutDelayToNewTrack() {
+        if (UserSettings.getInstance().isSmoothStreamPlayback()) submitChannelOp(this::applyStreamPlayoutDelay);
     }
 
     // ── Internal WebRTC helpers ───────────────────────────────────────────────
@@ -1069,6 +1117,7 @@ public class WebrtcRoomClient {
                         livekitSignaling != null ? livekitSignaling.getTrackParticipantId(trackId) : null);
                 syncVideoForwarding();
                 attachWaitingSinks();
+                applyStreamPlayoutDelayToNewTrack();
             }
         }
         @Override public void onIceConnectionChange(RTCIceConnectionState state) {
@@ -1215,6 +1264,8 @@ public class WebrtcRoomClient {
                 userIdToScreenAudioReceiver.values().remove(uvr);
             }
         }
+        // Which m-lines carry stream audio is only known from here on.
+        applyStreamPlayoutDelayToNewTrack();
     }
 
     /** Detaches and closes the sink of an audio slot. Safe on any thread; idempotent. */

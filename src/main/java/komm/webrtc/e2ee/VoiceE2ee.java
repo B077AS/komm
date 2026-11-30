@@ -31,13 +31,14 @@ import java.util.concurrent.TimeUnit;
  * End-to-end encryption of one voice-channel session (one LiveKit room join).
  *
  * <h3>Media</h3>
- * Every frame is encrypted with SFrame (RFC 9605) by webrtc-java's {@link KeyProvider}
- * transforms: an encryptor on each of our senders (mic, soundboard, screen audio, screen
- * video) and a decryptor on each subscriber receiver. Each member encrypts with its own
- * random key ("sender keys"), identified in every frame by a random 32-bit participant id
- * and an 8-bit generation. The SFU forwards frames it can't read; a frame that doesn't
- * authenticate never reaches a decoder, and a frame that can't be encrypted is dropped,
- * never sent in the clear.
+ * Every frame is encrypted by a transform: an encryptor on each of our senders (mic,
+ * soundboard, screen audio, screen video) and a decryptor on each subscriber receiver.
+ * Audio, VP8, VP9 and AV1 use SFrame (RFC 9605) from webrtc-java's {@link KeyProvider};
+ * H.264, which that format can't carry, uses {@link H264FrameCrypto} with the same keys.
+ * Each member encrypts with its own random key ("sender keys"), identified in every frame
+ * by a random 32-bit participant id and an 8-bit generation. The SFU forwards frames it
+ * can't read; a frame that doesn't authenticate never reaches a decoder, and a frame that
+ * can't be encrypted is dropped, never sent in the clear.
  *
  * <h3>Key exchange (over the installation WebSocket, which only relays)</h3>
  * <ol>
@@ -73,6 +74,8 @@ public final class VoiceE2ee implements AutoCloseable {
     private final UUID selfId;
     private final KeySealer sealer = new KeySealer();
     private final KeyProvider keys;
+    /** Holds the same keys as {@link #keys}, for the one codec that doesn't go through it. */
+    private final H264FrameCrypto h264;
     @Getter private final long participantId;
     private final ScheduledExecutorService scheduler;
 
@@ -104,6 +107,7 @@ public final class VoiceE2ee implements AutoCloseable {
         this.keys = KeyProvider.builder(participantId)
                 .listener(VoiceE2ee::onCryptoFailure)
                 .build();
+        this.h264 = new H264FrameCrypto(participantId);
         this.currentKey = keys.generateKey();
         this.currentGeneration = 0;
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -115,7 +119,7 @@ public final class VoiceE2ee implements AutoCloseable {
 
     /** Arms our encryption key and announces our public key to the channel. */
     public synchronized void start() {
-        keys.setEncryptionKey(currentGeneration, currentKey);
+        armEncryptionKey(currentGeneration, currentKey);
         ws.send(WsMessageType.E2EE_ANNOUNCE, E2eeAnnouncePayload.builder()
                 .publicKey(sealer.publicKey())
                 .build());
@@ -131,7 +135,7 @@ public final class VoiceE2ee implements AutoCloseable {
 
     /** For a video sender; {@code keyFrameRequest} is typically {@code sender::generateKeyFrame}. */
     public RTCEncodedFrameTransformer createEncryptor(Runnable keyFrameRequest) {
-        return skipEmpty(keys.createEncryptor(keyFrameRequest));
+        return skipEmpty(byCodec(keys.createEncryptor(keyFrameRequest), h264.createEncryptor(keyFrameRequest)));
     }
 
     /** For an audio receiver. */
@@ -139,40 +143,34 @@ public final class VoiceE2ee implements AutoCloseable {
         return skipEmpty(keys.createDecryptor());
     }
 
-    /**
-     * For a video receiver; {@code keyFrameRequest} is typically {@code receiver::requestKeyFrame}.
-     *
-     * <p>H.264 / H.265 frames pass through untouched. Nobody encrypts those (SFrame can't be
-     * carried by their packetizers, and an encrypting publisher keeps them out of its codec
-     * list), so one that arrives is a share its publisher chose to send unencrypted, and
-     * decrypting it would just drop every frame. Everything else, audio included, still has to
-     * authenticate.
-     */
+    /** For a video receiver; {@code keyFrameRequest} is typically {@code receiver::requestKeyFrame}. */
     public RTCEncodedFrameTransformer createDecryptor(Runnable keyFrameRequest) {
-        RTCEncodedFrameTransformer inner = skipEmpty(keys.createDecryptor(keyFrameRequest));
+        return skipEmpty(byCodec(keys.createDecryptor(keyFrameRequest), h264.createDecryptor(keyFrameRequest)));
+    }
+
+    /**
+     * Whether video of a codec, named as in the SDP ({@code VP8}, {@code H264}, …), can be sent
+     * in an encrypted call. H.265 can't: SFrame doesn't cover it and neither does
+     * {@link H264FrameCrypto}.
+     */
+    public static boolean canEncrypt(String codecName) {
+        return !"H265".equalsIgnoreCase(codecName);
+    }
+
+    /** One transform for a video stream, whichever codec its frames turn out to have. */
+    private static RTCEncodedFrameTransformer byCodec(RTCEncodedFrameTransformer sframe,
+                                                      RTCEncodedFrameTransformer h264) {
         return new RTCEncodedFrameTransformer() {
             @Override
             public void transform(RTCEncodedFrame frame) {
-                if (cannotCarrySframe(frame.getMimeType())) return;
-                inner.transform(frame);
+                ("video/H264".equalsIgnoreCase(frame.getMimeType()) ? h264 : sframe).transform(frame);
             }
 
             @Override
             public boolean allowsPlaintextObservers() {
-                return inner.allowsPlaintextObservers();
+                return sframe.allowsPlaintextObservers() && h264.allowsPlaintextObservers();
             }
         };
-    }
-
-    /**
-     * H.264 / H.265, given as a codec name ({@code H264}) or a MIME type ({@code video/H264}):
-     * their packetizers split frames at Annex-B start codes, which ciphertext contains anywhere,
-     * so SFrame can't be used.
-     */
-    public static boolean cannotCarrySframe(String codec) {
-        if (codec == null) return false;
-        String name = codec.substring(codec.indexOf('/') + 1);
-        return "H264".equalsIgnoreCase(name) || "H265".equalsIgnoreCase(name);
     }
 
     /**
@@ -251,13 +249,13 @@ public final class VoiceE2ee implements AutoCloseable {
             Peer peer = peers.computeIfAbsent(from, k -> new Peer());
             if (peer.participantId >= 0 && peer.participantId != pid) {
                 // They rejoined: their previous session's keys are dead.
-                keys.removeParticipant(peer.participantId);
-                participantOwners.remove(peer.participantId);
+                forgetParticipant(peer.participantId);
             }
             peer.participantId = pid;
             participantOwners.put(pid, from);
             try {
                 keys.setDecryptionKey(pid, generation, mediaKey);
+                h264.setDecryptionKey(pid, generation, mediaKey);
                 log.info("[E2EE] Key from {} (participant {}, generation {})", from, pid, generation);
             } catch (IllegalArgumentException e) {
                 log.warn("[E2EE] Rejected key from {}: {}", from, e.getMessage());
@@ -274,10 +272,7 @@ public final class VoiceE2ee implements AutoCloseable {
             if (closed) return;
             Peer peer = peers.remove(userId);
             if (peer == null) return;
-            if (peer.participantId >= 0) {
-                keys.removeParticipant(peer.participantId);
-                participantOwners.remove(peer.participantId);
-            }
+            if (peer.participantId >= 0) forgetParticipant(peer.participantId);
             if (rotateTask == null || rotateTask.isDone()) {
                 rotateTask = scheduler.schedule(this::rotate, ROTATE_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
             }
@@ -286,6 +281,18 @@ public final class VoiceE2ee implements AutoCloseable {
     }
 
     // ── Internals ────────────────────────────────────────────────────────────
+
+    private void armEncryptionKey(int generation, byte[] mediaKey) {
+        keys.setEncryptionKey(generation, mediaKey);
+        h264.setEncryptionKey(generation, mediaKey);
+    }
+
+    /** Drops a member's keys. Holds this. */
+    private void forgetParticipant(long participant) {
+        keys.removeParticipant(participant);
+        h264.removeParticipant(participant);
+        participantOwners.remove(participant);
+    }
 
     /** Records a peer's public key and, if it is new to us, sends them our key(s). Holds this. */
     private void learnPublicKey(UUID userId, String publicKey) {
@@ -312,7 +319,7 @@ public final class VoiceE2ee implements AutoCloseable {
 
     private synchronized void activatePending() {
         if (closed || pendingKey == null) return;
-        keys.setEncryptionKey(pendingGeneration, pendingKey);
+        armEncryptionKey(pendingGeneration, pendingKey);
         Arrays.fill(currentKey, (byte) 0);
         currentKey = pendingKey;
         currentGeneration = pendingGeneration;
@@ -358,6 +365,7 @@ public final class VoiceE2ee implements AutoCloseable {
             // Transforms may outlive us on a closing peer connection: with no key they drop
             // every frame instead of sending anything in the clear.
             keys.removeEncryptionKey();
+            h264.close();
             peers.values().forEach(p -> { if (p.participantId >= 0) keys.removeParticipant(p.participantId); });
             peers.clear();
             participantOwners.clear();

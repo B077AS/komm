@@ -1,5 +1,6 @@
 package komm.ui.screenshare;
 
+import atlantafx.base.theme.Styles;
 import javafx.animation.*;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -17,6 +18,7 @@ import javafx.scene.shape.Circle;
 import javafx.util.Duration;
 import komm.App;
 import komm.ui.avatar.AvatarColor;
+import komm.utils.UserSettings;
 import lombok.Getter;
 import lombok.Setter;
 import org.kordamp.ikonli.feather.Feather;
@@ -354,7 +356,7 @@ public class StreamTile extends Pane {
         btn.setMaxSize(16, 32);
         btn.setPrefSize(16, 32);
         btn.setFocusTraversable(false);
-        Tooltip.install(btn, new Tooltip("Stream volume"));
+        Tooltip.install(btn, new Tooltip("Stream volume and playback"));
 
         ContextMenu[] activeMenu = {null};
         btn.setOnAction(e -> {
@@ -387,7 +389,16 @@ public class StreamTile extends Pane {
                 App.getWebrtcRoomClient().setStreamAudioVolume(userId, pct / 100f);
             });
 
-            VBox content = new VBox(4, header, volumeSlider);
+            CheckBox smoothCheck = new CheckBox("Smoother playback");
+            smoothCheck.getStyleClass().add(Styles.SMALL);
+            smoothCheck.setFocusTraversable(false);
+            smoothCheck.setSelected(UserSettings.getInstance().isSmoothStreamPlayback());
+            smoothCheck.setTooltip(new Tooltip(
+                    "Buffers streams a little longer to hide network stutter.\nApplies to every stream you watch."));
+            smoothCheck.selectedProperty().addListener((obs, was, is) ->
+                    App.getWebrtcRoomClient().setSmoothStreamPlayback(is));
+
+            VBox content = new VBox(4, header, volumeSlider, smoothCheck);
             content.setPadding(new Insets(4, 8, 6, 8));
             content.setPrefWidth(210);
 
