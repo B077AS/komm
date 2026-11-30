@@ -25,6 +25,7 @@ import javafx.util.Duration;
 import komm.App;
 import komm.ui.customnodes.CustomNotification;
 import komm.utils.UserSettings;
+import komm.webrtc.ScreenContentMode;
 import komm.webrtc.VideoCodecChoice;
 import komm.ui.screenshare.SourceCard;
 import komm.ui.screenshare.WindowIconFetcher;
@@ -75,6 +76,7 @@ public class ScreenShareModal extends HBox {
     private int selectedResolution = UserSettings.getInstance().getScreenShareResolution();
     private int selectedFps = UserSettings.getInstance().getScreenShareFps();
     private VideoCodecChoice selectedCodec = UserSettings.getInstance().getScreenShareCodec();
+    private ScreenContentMode selectedContentMode = UserSettings.getInstance().getScreenShareContentMode();
 
     /** Whether this OS/build can capture system audio excluding our own process. */
     private final boolean audioSupported = AudioLoopbackCapture.isSupported();
@@ -397,6 +399,35 @@ public class ScreenShareModal extends HBox {
             if (nv == null) old.setSelected(true);
         });
 
+        Label contentLabel = new Label("Optimize For");
+        contentLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
+
+        ToggleGroup contentGroup = new ToggleGroup();
+        HBox contentRow = new HBox(8);
+        Label contentHint = new Label(selectedContentMode.getDescription());
+        contentHint.getStyleClass().addAll(Styles.TEXT_MUTED, Styles.TEXT_SMALL);
+        contentHint.setWrapText(true);
+        contentHint.setMaxWidth(440);
+        for (ScreenContentMode mode : ScreenContentMode.values()) {
+            ToggleButton btn = new ToggleButton(mode.getDisplayName());
+            btn.setToggleGroup(contentGroup);
+            btn.setFocusTraversable(false);
+            btn.getStyleClass().addAll(Styles.BUTTON_OUTLINED, Styles.SMALL);
+            btn.setPrefWidth(80);
+            if (mode == selectedContentMode) btn.setSelected(true);
+            btn.selectedProperty().addListener((obs, was, is) -> {
+                if (is) {
+                    selectedContentMode = mode;
+                    UserSettings.getInstance().setScreenShareContentMode(mode);
+                    contentHint.setText(mode.getDescription());
+                }
+            });
+            contentRow.getChildren().add(btn);
+        }
+        contentGroup.selectedToggleProperty().addListener((obs, old, nv) -> {
+            if (nv == null) old.setSelected(true);
+        });
+
         Label codecLabel = new Label("Encoder");
         codecLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
 
@@ -408,12 +439,8 @@ public class ScreenShareModal extends HBox {
         codecHint.getStyleClass().addAll(Styles.TEXT_MUTED, Styles.TEXT_SMALL);
         codecHint.setWrapText(true);
         codecHint.setMaxWidth(440);
-        // End-to-end encrypted call: H.264 can't carry SFrame, so Auto never picks it there. It is
-        // still offered — marked "not encrypted", with a warning while it's selected — for those
-        // who want the GPU encoder more than encryption of the screen share's video.
-        final boolean e2ee = isEncryptedCall();
         for (VideoCodecChoice c : VideoCodecChoice.available()) {
-            ToggleButton btn = new ToggleButton(c.label(e2ee));
+            ToggleButton btn = new ToggleButton(c.label());
             btn.setToggleGroup(codecGroup);
             btn.setFocusTraversable(false);
             btn.getStyleClass().addAll(Styles.BUTTON_OUTLINED, Styles.SMALL);
@@ -422,7 +449,7 @@ public class ScreenShareModal extends HBox {
                 if (is) {
                     selectedCodec = c;
                     UserSettings.getInstance().setScreenShareCodec(c);
-                    updateCodecHint(codecHint, c, e2ee);
+                    codecHint.setText(codecHint(c));
                 }
             });
             codecRow.getChildren().add(btn);
@@ -435,48 +462,23 @@ public class ScreenShareModal extends HBox {
         codecGroup.selectedToggleProperty().addListener((obs, old, nv) -> {
             if (nv == null) old.setSelected(true);
         });
-        updateCodecHint(codecHint, selectedCodec, e2ee);
+        codecHint.setText(codecHint(selectedCodec));
 
-        root.getChildren().addAll(resLabel, resRow, fpsLabel, fpsRow, codecLabel, codecRow, codecHint);
+        root.getChildren().addAll(resLabel, resRow, fpsLabel, fpsRow, contentLabel, contentRow, contentHint,
+                codecLabel, codecRow, codecHint);
+        // A hint belongs to the row above it: pull it closer than the next section.
+        VBox.setMargin(contentHint, new Insets(-12, 0, 0, 0));
+        VBox.setMargin(codecHint, new Insets(-12, 0, 0, 0));
         return root;
     }
 
-    private static boolean isEncryptedCall() {
-        var client = komm.App.getWebrtcRoomClient();
-        return client != null && client.isE2eeActive();
-    }
-
-    /** Sets the hint under the encoder buttons; a choice that leaves the call's encryption is shown as a warning. */
-    private static void updateCodecHint(Label hint, VideoCodecChoice choice, boolean e2ee) {
-        hint.setText(codecHint(choice, e2ee));
-        boolean warn = choice.sendsUnencrypted(e2ee);
-        hint.getStyleClass().removeAll(Styles.TEXT_MUTED, Styles.WARNING);
-        hint.getStyleClass().add(warn ? Styles.WARNING : Styles.TEXT_MUTED);
-    }
-
-    private static String codecHint(VideoCodecChoice choice, boolean e2ee) {
-        VideoCodecChoice c = choice.resolve(e2ee);
+    private static String codecHint(VideoCodecChoice choice) {
+        VideoCodecChoice c = choice.resolve();
         String base = c.isHardwareEncoded()
                 ? "Encoded by your graphics card — lowest CPU usage. Falls back to the CPU if the GPU encoder fails."
                 : "Encoded on the CPU (" + c.getDisplayName() + "). Higher resolutions and frame rates cost noticeably more CPU.";
         if (choice == VideoCodecChoice.AUTO) {
-            String why;
-            if (c.isHardwareEncoded()) {
-                why = "Uses your GPU. ";
-            } else if (e2ee && VideoCodecChoice.H264.isHardwareEncoded()) {
-                // There is a GPU encoder, just none Auto may use in an encrypted call.
-                why = "No GPU encoder here works with end-to-end encryption, uses the CPU. ";
-            } else {
-                why = "No supported GPU encoder found, uses the CPU. ";
-            }
-            base = why + base;
-        }
-        if (choice.sendsUnencrypted(e2ee)) {
-            return "This call is end-to-end encrypted, but H.264 can't be: your shared screen's video will be sent "
-                    + "WITHOUT end-to-end encryption, so the server host can see it. Your voice, camera and the "
-                    + "share's audio stay encrypted.";
-        } else if (e2ee && VideoCodecChoice.H264.isHardwareEncoded()) {
-            base += " H.264 (GPU) is available too, but it can't be end-to-end encrypted.";
+            base = (c.isHardwareEncoded() ? "Uses your GPU. " : "No supported GPU encoder found, uses the CPU. ") + base;
         }
         return base;
     }
@@ -789,6 +791,7 @@ public class ScreenShareModal extends HBox {
         s.setScreenShareResolution(selectedResolution);
         s.setScreenShareFps(selectedFps);
         s.setScreenShareCodec(selectedCodec);
+        s.setScreenShareContentMode(selectedContentMode);
     }
 
     private void handleStartSharing() {
@@ -803,6 +806,7 @@ public class ScreenShareModal extends HBox {
                     .isWindow(false)
                     .quality(new ScreenShareQuality(selectedFps, resolutionToWidth(selectedResolution), selectedResolution))
                     .codec(selectedCodec)
+                    .contentMode(selectedContentMode)
                     .audioEnabled(audioSupported && audioCheck.isSelected())
                     .build();
             App.closeModal();
@@ -867,7 +871,8 @@ public class ScreenShareModal extends HBox {
                 .sourceId(card.getSourceId())
                 .isWindow(card.isWindow())
                 .quality(new ScreenShareQuality(selectedFps, resolutionToWidth(selectedResolution), selectedResolution))
-                    .codec(selectedCodec)
+                .codec(selectedCodec)
+                .contentMode(selectedContentMode)
                 .audioEnabled(audioSupported && !card.isWindow() && audioCheck.isSelected())
                 .build();
         App.closeModal();

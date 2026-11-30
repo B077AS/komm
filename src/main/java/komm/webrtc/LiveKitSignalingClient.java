@@ -51,7 +51,7 @@ public class LiveKitSignalingClient extends Endpoint {
     @Setter
     private volatile Runnable onParticipantsUpdated;
     /**
-     * True when our tracks are end-to-end encrypted (SFrame). AddTrackRequests then declare
+     * True when our tracks are end-to-end encrypted. AddTrackRequests then declare
      * {@code encryption = CUSTOM} and audio asks for {@code disable_red}: the SFU can't build
      * RED packets out of frames it can't read, and a RED-wrapped frame wouldn't decrypt.
      */
@@ -210,14 +210,9 @@ public class LiveKitSignalingClient extends Endpoint {
      * bitrate to budget subscriber bandwidth. Publishing a video track without
      * layers leaves the SFU guessing and makes it far more aggressive about
      * pausing the stream under any perceived congestion.
-     *
-     * @param encryptTrack whether this track's frames are SFrame-encrypted. Decided per track,
-     *                     not by {@link #encrypted}: a H.264 share in an encrypted call is sent
-     *                     unencrypted (H.264 can't carry SFrame) and must be declared as such.
      */
     public void sendAddVideoTrackRequest(String cid, String name, LivekitModels.TrackSource source,
-                                         int width, int height, int maxBitrateBps, String codec,
-                                         boolean encryptTrack) {
+                                         int width, int height, int maxBitrateBps, String codec) {
         livekit.LivekitRtc.AddTrackRequest.Builder add = livekit.LivekitRtc.AddTrackRequest.newBuilder()
                 .setCid(cid)
                 .setName(name)
@@ -230,7 +225,7 @@ public class LiveKitSignalingClient extends Endpoint {
                         .setWidth(width)
                         .setHeight(height)
                         .setBitrate(maxBitrateBps));
-        if (encryptTrack) add.setEncryption(LivekitModels.Encryption.Type.CUSTOM);
+        if (encrypted) add.setEncryption(LivekitModels.Encryption.Type.CUSTOM);
         // Declares the publishing codec the same way LiveKit's own SDKs do, so the SFU
         // negotiates exactly that codec for this track (it otherwise falls back to the
         // offer's order, which the transceiver's codec preferences already set too).
