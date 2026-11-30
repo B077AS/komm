@@ -67,7 +67,12 @@ public enum AppTheme {
     MAGENTA("Magenta", "#e040fb",
             "#fae5ff", "#f5ccff", "#f0b3ff", "#eb99ff", "#e680ff",
             "#e040fb", "#bc30d4", "#9820ac", "#741084", "#50005c",
-            224, 64, 251, "#56445a", "#ba05d9");
+            224, 64, 251, "#56445a", "#ba05d9"),
+
+    SILVER("Silver", "#b4bccb",
+            "#f2f3f6", "#e6e8ed", "#dadee5", "#ced3dd", "#c1c7d4",
+            "#b4bccb", "#99a0ad", "#7e848e", "#636770", "#484b51",
+            180, 188, 203, "#535459", "#5f6e8a");
 
     private final String displayName;
     /** Dark-mode accent (the original, bright swatch). */
