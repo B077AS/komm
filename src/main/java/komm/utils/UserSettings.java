@@ -34,7 +34,9 @@ public class UserSettings {
     private static final String SCREENSHARE_RESOLUTION_KEY = "screenshare.quality.resolution";
     private static final String SCREENSHARE_FPS_KEY        = "screenshare.quality.fps";
     private static final String SCREENSHARE_CODEC_KEY      = "screenshare.codec";
-    
+    private static final String SCREENSHARE_CONTENT_KEY    = "screenshare.content.mode";
+    private static final String SMOOTH_PLAYBACK_KEY        = "screenshare.playback.smooth";   // viewer side, default false
+
     /**
      * {@code null} path means "pre-login defaults only" — reads return defaults, saves are no-ops.
      */
@@ -389,6 +391,24 @@ public class UserSettings {
 
     public void setScreenShareCodec(komm.webrtc.VideoCodecChoice codec) {
         set(SCREENSHARE_CODEC_KEY, codec.name());
+    }
+
+    /** What a screen share favours when bandwidth or CPU runs short (default: clarity). */
+    public komm.webrtc.ScreenContentMode getScreenShareContentMode() {
+        return komm.webrtc.ScreenContentMode.fromSetting(properties.getProperty(SCREENSHARE_CONTENT_KEY));
+    }
+
+    public void setScreenShareContentMode(komm.webrtc.ScreenContentMode mode) {
+        set(SCREENSHARE_CONTENT_KEY, mode.name());
+    }
+
+    /** Whether watched streams are buffered a little longer to hide network stutter. */
+    public boolean isSmoothStreamPlayback() {
+        return Boolean.parseBoolean(properties.getProperty(SMOOTH_PLAYBACK_KEY, "false"));
+    }
+
+    public void setSmoothStreamPlayback(boolean enabled) {
+        set(SMOOTH_PLAYBACK_KEY, String.valueOf(enabled));
     }
 
     // Generic getters/setters

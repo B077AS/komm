@@ -17,4 +17,7 @@ public class SourceSelection {
     /** Requested codec; resolved against this machine's encoders when the share starts. */
     @Builder.Default
     public komm.webrtc.VideoCodecChoice codec = komm.webrtc.VideoCodecChoice.AUTO;
+    /** What the share favours when bandwidth or CPU runs short. */
+    @Builder.Default
+    public komm.webrtc.ScreenContentMode contentMode = komm.webrtc.ScreenContentMode.CLARITY;
 }

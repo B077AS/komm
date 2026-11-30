@@ -52,10 +52,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@code setLocalDescription} success callback so the ordering is:
  * offer set → offer sent to LiveKit → AddTrackRequest sent.</p>
  *
- * <p>Note: this only applies to the <em>first</em> time a screen track is
- * added ({@code sender == null}). On reuse ({@code replaceTrack}), no new
- * AddTrackRequest is needed because LiveKit already knows about this track
- * CID; we only renegotiate.</p>
+ * <p>Note: this applies whenever a track is published: the first share, a share
+ * started again after a stop, and a codec change. Only a change made during a
+ * running share ({@code replaceTrack}) needs no new AddTrackRequest, because
+ * the track is still published; we only renegotiate.</p>
  */
 @Slf4j
 public class ScreenShareClient {
@@ -65,6 +65,10 @@ public class ScreenShareClient {
 
     // Absolute encoder ceiling regardless of the selected quality preset.
     private static final int MAX_BITRATE_CAP_BPS = 12_000_000;
+
+    /** RTP header extension that says, outside the payload, what each video frame is. */
+    private static final String DEPENDENCY_DESCRIPTOR_URI =
+            "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension";
 
     /**
      * Wayland screen capture goes through xdg-desktop-portal: the desktop source
@@ -88,14 +92,8 @@ public class ScreenShareClient {
     private final PeerConnectionFactory factory;
     private final RTCPeerConnection publisherPc;
     private final LiveKitSignalingClient livekitSignaling;
-    /**
-     * Non-null when the call is end-to-end encrypted: every published sender gets its encryptor,
-     * except a H.264 share the user chose explicitly (H.264 can't carry SFrame, see
-     * {@link #isEncryptedShare(VideoCodecChoice)}).
-     */
+    /** Non-null when the call is end-to-end encrypted: every published sender gets its encryptor. */
     private final VoiceE2ee e2ee;
-    /** Whether the current {@link #sender} has an encryptor (so retiring it has to detach it). */
-    private boolean senderEncrypted;
 
     private VideoDesktopSource desktopSource;
     private VideoTrack videoTrack;
@@ -130,11 +128,14 @@ public class ScreenShareClient {
     // ── Public API ─────────────────────────────────────────────────────────────
 
     /**
-     * @param codec resolved codec for this share ({@link VideoCodecChoice#resolve()}, never AUTO)
+     * @param codec       resolved codec for this share ({@link VideoCodecChoice#resolve()}, never AUTO)
+     * @param contentMode what to favour when bandwidth or CPU runs short
      */
-    public void startSharing(long sourceId, boolean isWindow, ScreenShareQuality quality, VideoCodecChoice codec) {
+    public void startSharing(long sourceId, boolean isWindow, ScreenShareQuality quality, VideoCodecChoice codec,
+                             ScreenContentMode contentMode) {
         this.quality = quality;
-        this.codec = (codec == null ? VideoCodecChoice.AUTO : codec).resolve(e2ee != null);
+        this.codec = (codec == null ? VideoCodecChoice.AUTO : codec).resolve();
+        final ScreenContentMode mode = contentMode == null ? ScreenContentMode.CLARITY : contentMode;
         VideoTrack oldTrack = null;
         boolean isReuse = sharing.getAndSet(true);
         if (isReuse) {
@@ -143,8 +144,8 @@ public class ScreenShareClient {
             releaseDesktopResources();
         }
 
-        log.info("[ScreenShare] Starting: sourceId={} isWindow={} quality={}x{}@{} codec={}",
-                sourceId, isWindow, quality.maxW, quality.maxH, quality.fps, this.codec.label());
+        log.info("[ScreenShare] Starting: sourceId={} isWindow={} quality={}x{}@{} codec={} optimizeFor={}",
+                sourceId, isWindow, quality.maxW, quality.maxH, quality.fps, this.codec.label(), mode);
 
         desktopSource = new VideoDesktopSource();
         desktopSource.setFrameRate(quality.fps);
@@ -152,13 +153,17 @@ public class ScreenShareClient {
         desktopSource.setSourceId(sourceId, isWindow);
         desktopSource.start();
 
-        // A new sender is needed for the first share and whenever the codec changes — LiveKit
-        // can't switch the codec of an already published track, so it gets re-published under a
-        // fresh cid instead of replaceTrack()'d.
-        final boolean newSender = (sender == null) || senderCodec != this.codec;
+        // A new sender is needed for every share that starts from stopped, the first one included:
+        // stopSharing() deactivates the m-line, which makes the SFU unpublish the track, and only
+        // an AddTrackRequest publishes it again. It is also needed when the codec changes during a
+        // share — LiveKit can't switch the codec of an already published track. Either way the
+        // track is published under a fresh cid instead of replaceTrack()'d.
+        final boolean newSender = !isReuse || sender == null || senderCodec != this.codec;
         final String cid = newSender ? VIDEO_TRACK_CID_PREFIX + (publishSeq++) : VIDEO_TRACK_CID_PREFIX + "-reuse";
         videoTrack = factory.createVideoTrack(cid, desktopSource);
         videoTrack.setEnabled(true);
+        // A new track starts out without a hint, which for a screen already means "keep the resolution".
+        videoTrack.setContentHint(mode.getContentHint());
 
         final VideoTrack trackToPublish = videoTrack;
         final VideoTrack trackToRetire = oldTrack;   // disposed after the sender moves off it
@@ -214,26 +219,23 @@ public class ScreenShareClient {
 
         if (newSender) {
             if (sender != null) {
-                // Codec changed since the last share: unpublish the old sender (its m-line goes
-                // inactive in the same offer that adds the new one).
-                log.info("[ScreenShare] Codec changed {} -> {} — re-publishing the track",
+                // Shared before (and stopped since), or the codec changed: unpublish the old
+                // sender (its m-line goes inactive in the same offer that adds the new one).
+                log.info("[ScreenShare] Re-publishing the track ({} -> {})",
                         senderCodec == null ? "?" : senderCodec.label(), codec.label());
                 retireSender();
             }
             // addTrack creates the sender. Encryption, codec preference and bitrate settings are
             // applied before the offer goes out, so the first negotiation already uses them
-            // (and no frame of an encrypted sender is ever sent unencrypted).
+            // (and no frame is ever sent unencrypted in an encrypted call).
             sender = publisherPc.addTrack(track, List.of("screen-stream"));
             senderCodec = codec;
-            senderEncrypted = isEncryptedShare(codec);
-            if (senderEncrypted) {
+            if (e2ee != null) {
                 RTCRtpSender s = sender;
                 s.setTransform(e2ee.createEncryptor(s::generateKeyFrame));
-            } else if (e2ee != null) {
-                log.warn("[ScreenShare] {} can't be end-to-end encrypted — this share's video is sent unencrypted "
-                        + "(the call's voice and share audio stay encrypted)", codec.getDisplayName());
             }
             applyCodecPreferences();
+            advertiseDependencyDescriptor();
             applyBitrateSettings();
 
             // FIX (ordering): send the offer first, THEN the AddTrackRequest
@@ -241,8 +243,8 @@ public class ScreenShareClient {
             // the renegotiation most reliably in that order.
             triggerRenegotiationWithAddTrack(cid);
         } else {
-            // Reuse: replace the track on the existing sender and restore
-            // the transceiver direction. No new AddTrackRequest needed.
+            // Source or quality changed during a share: replace the track on the
+            // published sender. No new AddTrackRequest needed.
             sender.replaceTrack(track);
             applyBitrateSettings(); // re-apply: replaceTrack may reset encoding params
             withTransceiverOf(sender, t -> t.setDirection(RTCRtpTransceiverDirection.SEND_ONLY));
@@ -505,7 +507,6 @@ public class ScreenShareClient {
      */
     private void triggerRenegotiationWithAddTrack(String cid) {
         final VideoCodecChoice publishedCodec = codec;
-        final boolean encryptedTrack = senderEncrypted;
         if (publisherPc == null) return;
 
         publisherPc.createOffer(new RTCOfferOptions(), new CreateSessionDescriptionObserver() {
@@ -533,8 +534,7 @@ public class ScreenShareClient {
                                 "screen_share",
                                 LivekitModels.TrackSource.SCREEN_SHARE,
                                 q.maxW, q.maxH, targetBitrateBps(q),
-                                publishedCodec.getLivekitName(),
-                                encryptedTrack
+                                publishedCodec.getLivekitName()
                         );
                     }
 
@@ -594,7 +594,7 @@ public class ScreenShareClient {
     private void applyCodecPreferences() {
         VideoCodecChoice c = codec;
         if (sender == null || c == null || c.getSdpName() == null) return;
-        final boolean encrypted = senderEncrypted;
+        final boolean encrypted = e2ee != null;
         try {
             List<RTCRtpCodecCapability> all = factory.getRtpSenderCapabilities(MediaType.VIDEO).getCodecs();
             List<RTCRtpCodecCapability> ordered = new ArrayList<>(all.size());
@@ -604,14 +604,14 @@ public class ScreenShareClient {
             if (ordered.isEmpty()) {
                 log.warn("[ScreenShare] {} is not supported by this build — keeping the default codec order",
                         c.getDisplayName());
-                // An encrypted share still has to keep H.264/H.265 out, so carry on with the rest.
+                // An encrypted share still has to keep H.265 out, so carry on with the rest.
                 if (!encrypted) return;
             }
             for (RTCRtpCodecCapability cap : all) {
                 if (c.getSdpName().equalsIgnoreCase(cap.getName())) continue;
-                // Encrypted share: never let negotiation fall back to a codec SFrame can't carry
+                // Encrypted share: never let negotiation fall back to a codec we can't encrypt
                 // (the encryptor would drop all its frames). RTX / RED / FEC entries stay.
-                if (encrypted && VoiceE2ee.cannotCarrySframe(cap.getName())) continue;
+                if (encrypted && !VoiceE2ee.canEncrypt(cap.getName())) continue;
                 ordered.add(cap);
             }
             boolean applied = withTransceiverOf(sender, t -> t.setCodecPreferences(ordered));
@@ -622,13 +622,26 @@ public class ScreenShareClient {
     }
 
     /**
-     * Whether a share published with {@code c} gets end-to-end encrypted: the call is encrypted
-     * and the codec can carry SFrame. H.264 can't, so choosing it explicitly in an encrypted call
-     * is the one way a share's video leaves unencrypted (the choice is the user's opt-in; Auto
-     * never resolves to it there).
+     * Adds the dependency descriptor to an encrypted AV1 / VP9 share. The SFU starts forwarding a
+     * stream at a key frame, and for these codecs it recognizes one by reading the payload, which
+     * is ciphertext here: without the descriptor it forwards nothing at all. (VP8 and H.264 keep
+     * what the SFU reads in the clear.)
      */
-    private boolean isEncryptedShare(VideoCodecChoice c) {
-        return e2ee != null && c.supportsE2ee();
+    private void advertiseDependencyDescriptor() {
+        if (e2ee == null || sender == null || (codec != VideoCodecChoice.AV1 && codec != VideoCodecChoice.VP9)) {
+            return;
+        }
+        try {
+            boolean applied = withTransceiverOf(sender, t -> t.setHeaderExtensionsToNegotiate(
+                    t.getHeaderExtensionsToNegotiate().stream()
+                            .map(x -> DEPENDENCY_DESCRIPTOR_URI.equals(x.getUri())
+                                    ? x.withDirection(RTCRtpTransceiverDirection.SEND_RECV) : x)
+                            .toList()));
+            if (!applied) log.warn("[ScreenShare] Screen-share transceiver not found — dependency descriptor not added");
+        } catch (Throwable t) {
+            log.error("[ScreenShare] Could not add the dependency descriptor — viewers won't get this {} share: {}",
+                    codec.getDisplayName(), t.toString());
+        }
     }
 
     /**
@@ -699,10 +712,9 @@ public class ScreenShareClient {
         RTCRtpSender s = sender;
         sender = null;
         if (s == null) return;
-        if (senderEncrypted) {
+        if (e2ee != null) {
             try { s.setTransform(null); } catch (Throwable ignored) {}
         }
-        senderEncrypted = false;
         try { publisherPc.removeTrack(s); } catch (Throwable ignored) {}
         try { s.dispose(); } catch (Throwable ignored) {} // addTrack() senders are not owned by the PC
     }
