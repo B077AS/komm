@@ -19,11 +19,7 @@ import javafx.beans.property.SimpleBooleanProperty;
 import atlantafx.base.controls.ModalPane;
 import io.github.b077as.emojifx.EmojiInitializer;
 import io.github.b077as.emojifx.EmojiVendor;
-import javafx.animation.FadeTransition;
-import javafx.animation.Interpolator;
-import javafx.animation.ParallelTransition;
 import javafx.animation.PauseTransition;
-import javafx.animation.ScaleTransition;
 import javafx.beans.value.ChangeListener;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -32,6 +28,7 @@ import komm.ui.chat.ChatSection;
 import komm.ui.pages.DirectMessagePage;
 import komm.ui.utils.ContextMenuIconFix;
 import komm.ui.utils.ContextMenuScaleFix;
+import komm.ui.utils.ModalTransitions;
 import lombok.Setter;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
@@ -199,7 +196,7 @@ public class App extends Application {
         stackPane = new StackPane();
         modalPane = new ModalPane();
         modalPane.setPersistent(false);
-        setupTransitions(modalPane);
+        ModalTransitions.install(modalPane);
 
         mainStackPane = new StackPane();
         mainStackPane.getChildren().addAll(stackPane, modalPane);
@@ -441,7 +438,7 @@ public class App extends Application {
             int nextOrder = ModalPane.Z_FRONT - (modalPaneStack.size() + 1) * 5;
             ModalPane overlay = new ModalPane(nextOrder);
             overlay.setPersistent(false);
-            setupTransitions(overlay);
+            ModalTransitions.install(overlay);
             overlay.displayProperty().addListener((obs, was, now) -> {
                 if (!now) {
                     modalPaneStack.remove(overlay);
@@ -454,7 +451,7 @@ public class App extends Application {
             overlay.setContent(modal);
             modal.applyCss();
             Platform.runLater(() -> {
-                overlay.setDisplay(true);
+                ModalTransitions.show(overlay, modal);
                 modal.requestFocus();
             });
             return;
@@ -499,7 +496,7 @@ public class App extends Application {
         modalPane.setContent(modal);
         modal.applyCss();
         Platform.runLater(() -> {
-            modalPane.setDisplay(true);
+            ModalTransitions.show(modalPane, modal);
             modal.requestFocus();
         });
     }
@@ -574,31 +571,6 @@ public class App extends Application {
         Runnable cb = streamFullscreenOnExit;
         streamFullscreenOnExit = null;
         if (cb != null) cb.run();
-    }
-
-    private static void setupTransitions(ModalPane pane) {
-        pane.setInTransitionFactory(node -> {
-            ScaleTransition scale = new ScaleTransition(Duration.millis(150), node);
-            scale.setFromX(0.92);
-            scale.setFromY(0.92);
-            scale.setToX(1.0);
-            scale.setToY(1.0);
-            scale.setInterpolator(Interpolator.EASE_OUT);
-
-            FadeTransition fade = new FadeTransition(Duration.millis(150), node);
-            fade.setFromValue(0.0);
-            fade.setToValue(1.0);
-            fade.setInterpolator(Interpolator.EASE_OUT);
-
-            return new ParallelTransition(scale, fade);
-        });
-        pane.setOutTransitionFactory(node -> {
-            FadeTransition fade = new FadeTransition(Duration.millis(80), node);
-            fade.setFromValue(1.0);
-            fade.setToValue(0.0);
-            fade.setInterpolator(Interpolator.EASE_IN);
-            return fade;
-        });
     }
 
     public static AppWebSocketClient getHubWsClient() {
