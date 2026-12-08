@@ -2,13 +2,17 @@ package komm.service;
 
 import com.google.gson.reflect.TypeToken;
 import komm.api.HttpClientWrapper;
+import komm.api.HttpStatusException;
 import komm.api.auth.TokenManager;
 import komm.model.dto.response.AttachmentUploadResponse;
+import komm.model.dto.response.MessageWindowResponse;
 import komm.websocket.messages.payloads.MessageReceivedPayload;
 
 import java.io.File;
 import java.lang.reflect.Type;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,6 +47,87 @@ public class MessageService {
             return httpClient.getWithType(endpoint.toString(),
                     tokenManager.getAccessToken(), listType);
         });
+    }
+
+    /** Which slice of a channel's history {@link #getWindow} fetches. */
+    public enum WindowMode {
+        /** The newest page. */
+        LATEST,
+        /** The page just before the anchor (exclusive). */
+        BEFORE,
+        /** The page just after the anchor (exclusive). */
+        AFTER,
+        /** A page centred on the anchor, which is included. */
+        AROUND
+    }
+
+    /** Thrown when the installation's komm-server predates the message-window endpoint. */
+    public static class WindowUnsupportedException extends Exception {
+        public WindowUnsupportedException() {
+            super("This server is too old to jump through message history");
+        }
+    }
+
+    /**
+     * {@code null} = not known yet; {@code false} once the installation answered the window
+     * endpoint with a framework 404 (komm-server without {@code GET /api/channels/{id}/messages}).
+     * This service belongs to one installation connection, so the flag does too.
+     */
+    private volatile Boolean windowApiSupported;
+
+    /**
+     * Fetches a slice of a channel's history, oldest → newest. {@code anchorId} is required for
+     * every mode but {@link WindowMode#LATEST}; {@code anchorSentAt} is only used by the legacy
+     * fallback of {@link WindowMode#BEFORE}.
+     *
+     * <p>Against an older komm-server, {@code LATEST} / {@code BEFORE} fall back to the legacy
+     * timestamp-cursor endpoint; {@code AFTER} / {@code AROUND} throw {@link WindowUnsupportedException}.
+     */
+    public MessageWindowResponse getWindow(UUID channelId, WindowMode mode, UUID anchorId,
+                                           LocalDateTime anchorSentAt, int limit) throws Exception {
+        if (channelId == null) throw new IllegalArgumentException("channelId cannot be null");
+        if (mode != WindowMode.LATEST && anchorId == null) throw new IllegalArgumentException("anchorId required for " + mode);
+
+        if (!Boolean.FALSE.equals(windowApiSupported)) {
+            try {
+                MessageWindowResponse window = tokenManager.executeWithRetry(() -> {
+                    StringBuilder endpoint = new StringBuilder("/api/channels/")
+                            .append(channelId).append("/messages?limit=").append(limit);
+                    switch (mode) {
+                        case BEFORE -> endpoint.append("&before=").append(anchorId);
+                        case AFTER -> endpoint.append("&after=").append(anchorId);
+                        case AROUND -> endpoint.append("&around=").append(anchorId);
+                        case LATEST -> { }
+                    }
+                    return httpClient.getWithType(endpoint.toString(),
+                            tokenManager.getAccessToken(), MessageWindowResponse.class);
+                });
+                windowApiSupported = true;
+                if (window.getMessages() == null) window.setMessages(new ArrayList<>());
+                return window;
+            } catch (HttpStatusException e) {
+                if (windowApiSupported != null || !isMissingEndpoint(e)) throw e;
+                windowApiSupported = false;
+            }
+        }
+
+        if (mode == WindowMode.AFTER || mode == WindowMode.AROUND) throw new WindowUnsupportedException();
+        List<MessageReceivedPayload> page = getMessages(channelId,
+                mode == WindowMode.BEFORE ? anchorSentAt : null, limit);
+        List<MessageReceivedPayload> ordered = page == null ? new ArrayList<>() : new ArrayList<>(page);
+        Collections.reverse(ordered);
+        return new MessageWindowResponse(ordered, ordered.size() >= limit, mode == WindowMode.BEFORE);
+    }
+
+    /**
+     * A 404/405 from Spring itself (no such route) rather than from the endpoint: komm-server's
+     * own errors carry a {@code message}, the framework's default error body doesn't.
+     */
+    private static boolean isMissingEndpoint(HttpStatusException e) {
+        int s = e.getStatusCode();
+        if (s != 404 && s != 405) return false;
+        String body = e.getResponseBody();
+        return body == null || !body.contains("\"message\"");
     }
 
     /**

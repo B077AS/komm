@@ -75,6 +75,13 @@ public class EmojiMessageItem extends HBox {
     private boolean hovered = false;
     /** Someone else's message that mentions the logged-in user. */
     private final boolean mentionsMe;
+    /** The "replying to" strip, if this message is a reply. */
+    private HBox replyStrip;
+    /** Clicking the reply strip (outside the name/avatar) runs this; unset = not clickable. */
+    private Runnable onReplyStripClicked;
+    /** Running jump-target highlight, if any. */
+    private javafx.animation.Animation highlightAnim;
+    private Rectangle highlightRect;
 
     public EmojiMessageItem(MessageReceivedPayload payload, boolean isOwnMessage) {
         super(0);
@@ -117,7 +124,13 @@ public class EmojiMessageItem extends HBox {
 
         // ── Optional reply strip + connector lines ────────────────────────────
         if (payload.getRepliedToId() != null) {
-            HBox replyStrip = buildReplyStrip(payload);
+            replyStrip = buildReplyStrip(payload);
+            replyStrip.setOnMouseClicked(e -> {
+                if (e.getButton() == MouseButton.PRIMARY && onReplyStripClicked != null) {
+                    onReplyStripClicked.run();
+                    e.consume();
+                }
+            });
             VBox.setMargin(replyStrip, new Insets(0, 0, 4, AVATAR_SIZE + AVATAR_RIGHT_GAP));
             outerCol.getChildren().add(replyStrip);
 
@@ -344,6 +357,49 @@ public class EmojiMessageItem extends HBox {
                     () -> new Image(url, MINI_SIZE, MINI_SIZE, true, true, true)));
         }
         return user;
+    }
+
+    /**
+     * Makes the "replying to" strip jump to the original message when clicked (its name and
+     * mini avatar keep opening the profile). No-op for a message that isn't a reply.
+     */
+    public void setOnReplyStripClicked(Runnable action) {
+        onReplyStripClicked = action;
+        if (replyStrip != null) replyStrip.setCursor(action != null ? javafx.scene.Cursor.HAND : null);
+    }
+
+    /**
+     * Flashes the row in the accent colour (a jump target): holds, then fades out over the rest
+     * of {@code total}. A translucent layer BEHIND the content, so text keeps its colours, and
+     * separate from the row's own background style, which hover rewrites.
+     */
+    public void flashHighlight(javafx.util.Duration total) {
+        if (highlightAnim != null) highlightAnim.stop();
+        if (highlightRect == null) {
+            highlightRect = new Rectangle();
+            highlightRect.setManaged(false);
+            highlightRect.setMouseTransparent(true);
+            highlightRect.setStyle("-fx-fill: -color-accent-muted;");
+            highlightRect.widthProperty().bind(widthProperty());
+            highlightRect.heightProperty().bind(heightProperty());
+        }
+        if (!getChildren().contains(highlightRect)) getChildren().add(0, highlightRect);
+
+        double totalMs = Math.max(200, total.toMillis());
+        double holdMs = Math.max(0, totalMs - 1300);
+        double peak = 0.55;
+        highlightRect.setOpacity(peak);
+        javafx.animation.FadeTransition fade =
+                new javafx.animation.FadeTransition(javafx.util.Duration.millis(totalMs - holdMs), highlightRect);
+        fade.setFromValue(peak);
+        fade.setToValue(0);
+        fade.setDelay(javafx.util.Duration.millis(holdMs));
+        fade.setOnFinished(e -> {
+            getChildren().remove(highlightRect);
+            highlightAnim = null;
+        });
+        highlightAnim = fade;
+        fade.play();
     }
 
     public static EmojiMessageItem of(MessageReceivedPayload payload, boolean isOwnMessage) {
