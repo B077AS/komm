@@ -5,6 +5,7 @@ import komm.api.HttpClientWrapper;
 import komm.api.HttpStatusException;
 import komm.api.auth.TokenManager;
 import komm.model.dto.response.AttachmentUploadResponse;
+import komm.model.dto.response.MessageSearchResponse;
 import komm.model.dto.response.MessageWindowResponse;
 import komm.websocket.messages.payloads.MessageReceivedPayload;
 
@@ -117,6 +118,45 @@ public class MessageService {
         List<MessageReceivedPayload> ordered = page == null ? new ArrayList<>() : new ArrayList<>(page);
         Collections.reverse(ordered);
         return new MessageWindowResponse(ordered, ordered.size() >= limit, mode == WindowMode.BEFORE);
+    }
+
+    /** Thrown when the installation's komm-server predates message search. */
+    public static class SearchUnsupportedException extends Exception {
+        public SearchUnsupportedException() {
+            super("This server needs an update before its messages can be searched");
+        }
+    }
+
+    /** Search results per page the UI asks for. */
+    public static final int SEARCH_PAGE_SIZE = 25;
+
+    /**
+     * Searches one channel ({@code query.toParams()} holds the filters), one 0-based page at a time.
+     *
+     * @throws SearchUnsupportedException the installation's komm-server has no search endpoint
+     */
+    public MessageSearchResponse search(UUID channelId, komm.ui.search.SearchQuery query, int page)
+            throws Exception {
+        if (channelId == null) throw new IllegalArgumentException("channelId cannot be null");
+        StringBuilder endpoint = new StringBuilder("/api/channels/").append(channelId)
+                .append("/messages/search?limit=").append(SEARCH_PAGE_SIZE)
+                .append("&page=").append(page);
+        query.toParams().forEach((key, values) -> {
+            for (String v : values) {
+                endpoint.append('&').append(key).append('=')
+                        .append(java.net.URLEncoder.encode(v, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        });
+        try {
+            MessageSearchResponse response = tokenManager.executeWithRetry(() ->
+                    httpClient.getWithType(endpoint.toString(), tokenManager.getAccessToken(),
+                            MessageSearchResponse.class));
+            if (response.getResults() == null) response.setResults(new ArrayList<>());
+            return response;
+        } catch (HttpStatusException e) {
+            if (isMissingEndpoint(e)) throw new SearchUnsupportedException();
+            throw e;
+        }
     }
 
     /**

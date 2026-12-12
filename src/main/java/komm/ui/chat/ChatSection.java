@@ -34,6 +34,10 @@ import komm.ui.emojis.EmojiMessageContent;
 import komm.ui.emojis.EmojiMessageItem;
 import komm.ui.emojis.EmojiReactionBar;
 import komm.ui.mention.Mentions;
+import komm.ui.search.SearchPalette;
+import komm.ui.search.SearchQuery;
+import komm.ui.search.SearchResultsPanel;
+import komm.model.dto.response.MessageSearchResponse;
 import komm.websocket.messages.payloads.ChannelMessageEditedPayload;
 import komm.websocket.messages.payloads.MessageEditPayload;
 import komm.ui.sections.ServerMembersSection;
@@ -126,6 +130,19 @@ public class ChatSection extends VBox {
 
     private StackPane sidebarSlot;
     private boolean friendsSectionVisible = true;
+    private ServerMembersSection membersSection;
+    private Timeline sidebarTimeline;
+
+    // ── Message search ────────────────────────────────────────────────────────
+
+    private SearchPalette searchPalette;
+    /** Replaces the members list in {@link #sidebarSlot} while a search is shown. */
+    private SearchResultsPanel searchPanel;
+    /** The search the results panel shows; null = no search. */
+    private SearchQuery activeSearch;
+    /** Bumped per search request and on close: a late response for an older one is dropped. */
+    private long searchEpoch = 0;
+    private String activeChannelName;
 
     // ── State ─────────────────────────────────────────────────────────────────
 
@@ -243,9 +260,10 @@ public class ChatSection extends VBox {
         rootStack.getChildren().addAll(chatView, streamSection);
 
         if (server != null) {
-            ServerMembersSection membersSection = new ServerMembersSection(server);
+            membersSection = new ServerMembersSection(server);
             sidebarSlot = new StackPane(membersSection);
-            sidebarSlot.setMaxWidth(FRIENDS_SECTION_WIDTH);
+            // pref = the animated width (members 240, search results 380, hidden 0)
+            sidebarSlot.setMaxWidth(Region.USE_PREF_SIZE);
             sidebarSlot.setPrefWidth(FRIENDS_SECTION_WIDTH);
             sidebarSlot.minWidthProperty().bind(sidebarSlot.prefWidthProperty());
             StackPane.setAlignment(membersSection, Pos.TOP_LEFT);
@@ -258,6 +276,14 @@ public class ChatSection extends VBox {
             HBox.setHgrow(rootStack, Priority.ALWAYS);
             VBox.setVgrow(contentRow, Priority.ALWAYS);
             getChildren().addAll(chatHeader, contentRow);
+
+            chatHeader.setOnSearch(this::openSearchPalette);
+            addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+                if (e.getCode() == KeyCode.F && e.isShortcutDown() && !e.isShiftDown() && !e.isAltDown()) {
+                    openSearchPalette();
+                    e.consume();
+                }
+            });
         } else {
             VBox.setVgrow(rootStack, Priority.ALWAYS);
             getChildren().addAll(chatHeader, rootStack);
@@ -387,6 +413,8 @@ public class ChatSection extends VBox {
 
         Platform.runLater(() -> {
             resetWindowState();
+            closeSearch();
+            activeChannelName = channel.getChannelName();
             virtualList.clear();
             messageItemMap.clear();
             activeEditItems.clear();
@@ -411,6 +439,7 @@ public class ChatSection extends VBox {
     public void clearAndShowWelcome() {
         Platform.runLater(() -> {
             resetWindowState();
+            closeSearch();
             virtualList.clear();
             messageItemMap.clear();
             activeTextChannelId = null;
@@ -1728,22 +1757,149 @@ public class ChatSection extends VBox {
 
     private void toggleFriendsPanel() {
         if (sidebarSlot == null) return;
-        friendsSectionVisible = !friendsSectionVisible;
-        Timeline tl = new Timeline();
-        if (friendsSectionVisible) {
-            tl.getKeyFrames().addAll(
-                    new KeyFrame(Duration.ZERO,
-                            new KeyValue(sidebarSlot.prefWidthProperty(), 0)),
-                    new KeyFrame(Duration.millis(250),
-                            new KeyValue(sidebarSlot.prefWidthProperty(), FRIENDS_SECTION_WIDTH, Interpolator.EASE_BOTH)));
-        } else {
-            tl.getKeyFrames().addAll(
-                    new KeyFrame(Duration.ZERO,
-                            new KeyValue(sidebarSlot.prefWidthProperty(), FRIENDS_SECTION_WIDTH)),
-                    new KeyFrame(Duration.millis(250),
-                            new KeyValue(sidebarSlot.prefWidthProperty(), 0, Interpolator.EASE_BOTH)));
+        if (isSearchPanelShown()) {
+            // The members button while results are shown: back to the members list.
+            friendsSectionVisible = true;
+            closeSearchPanel();
+            return;
         }
-        tl.play();
+        friendsSectionVisible = !friendsSectionVisible;
+        animateSidebar(friendsSectionVisible ? FRIENDS_SECTION_WIDTH : 0);
+    }
+
+    /** Slides the right sidebar from its current width to {@code width}. */
+    private void animateSidebar(double width) {
+        animateSidebar(width, null, null);
+    }
+
+    /**
+     * Slides the right sidebar to {@code width}, optionally fading {@code fadeOut} to transparent
+     * on the way, then runs {@code onDone}. A newer slide cancels this one, {@code onDone} included.
+     */
+    private void animateSidebar(double width, Node fadeOut, Runnable onDone) {
+        if (sidebarTimeline != null) sidebarTimeline.stop();
+        KeyFrame start = fadeOut == null
+                ? new KeyFrame(Duration.ZERO, new KeyValue(sidebarSlot.prefWidthProperty(), sidebarSlot.getPrefWidth()))
+                : new KeyFrame(Duration.ZERO, new KeyValue(sidebarSlot.prefWidthProperty(), sidebarSlot.getPrefWidth()),
+                        new KeyValue(fadeOut.opacityProperty(), fadeOut.getOpacity()));
+        KeyFrame end = fadeOut == null
+                ? new KeyFrame(Duration.millis(250), new KeyValue(sidebarSlot.prefWidthProperty(), width, Interpolator.EASE_BOTH))
+                : new KeyFrame(Duration.millis(250), new KeyValue(sidebarSlot.prefWidthProperty(), width, Interpolator.EASE_BOTH),
+                        new KeyValue(fadeOut.opacityProperty(), 0.0, Interpolator.EASE_IN));
+        sidebarTimeline = new Timeline(start, end);
+        if (onDone != null) sidebarTimeline.setOnFinished(e -> onDone.run());
+        sidebarTimeline.play();
+    }
+
+    // ── Message search ────────────────────────────────────────────────────────
+
+    /** Header search button / Ctrl+F: the palette over the chat, pre-filled with the current search. */
+    private void openSearchPalette() {
+        if (sidebarSlot == null || activeTextChannelId == null || streamSection.getStreamCount() > 0) return;
+        if (searchPalette == null) {
+            searchPalette = new SearchPalette(this::mentionCandidates, this::mentionRecency);
+            searchPalette.setOnSearch(query -> runSearch(query, 0));
+            searchPalette.setOnClosed(() -> {
+                // reopened while the close animation ran: keep it
+                if (!searchPalette.isOpen()) rootStack.getChildren().remove(searchPalette);
+            });
+        }
+        if (searchPalette.isOpen()) return;
+        if (!rootStack.getChildren().contains(searchPalette)) rootStack.getChildren().add(searchPalette);
+        searchPalette.open(activeSearch != null ? activeSearch : SearchQuery.empty(), activeChannelName);
+    }
+
+    /** Runs {@code query} (page {@code page}, 0-based) and shows it in the results panel. */
+    private void runSearch(SearchQuery query, int page) {
+        final UUID cid = activeTextChannelId;
+        if (cid == null) return;
+        if (query.isEmpty()) {
+            closeSearchPanel();
+            return;
+        }
+        activeSearch = query;
+        final long epoch = ++searchEpoch;
+        showSearchPanel();
+        searchPanel.showLoading(query);
+        Thread.ofVirtual().start(() -> {
+            try {
+                MessageSearchResponse response = App.getServices().installation().getMessageService()
+                        .search(cid, query, page);
+                prepareForDisplay(response.getResults());
+                Platform.runLater(() -> {
+                    if (epoch == searchEpoch && cid.equals(activeTextChannelId)) searchPanel.showResults(query, response);
+                });
+            } catch (MessageService.SearchUnsupportedException e) {
+                Platform.runLater(() -> {
+                    if (epoch == searchEpoch) searchPanel.showError(
+                            "This server needs an update before its messages can be searched.", true);
+                });
+            } catch (Exception e) {
+                log.warn("Search in channel {} failed: {}", cid, e.getMessage());
+                String text = komm.api.HttpStatusException.extractMessage(e);
+                Platform.runLater(() -> {
+                    if (epoch == searchEpoch) searchPanel.showError(text, false);
+                });
+            }
+        });
+    }
+
+    private boolean isSearchPanelShown() {
+        return searchPanel != null && sidebarSlot != null && sidebarSlot.getChildren().contains(searchPanel);
+    }
+
+    /** Swaps the members list for the results panel and widens the sidebar for it. */
+    private void showSearchPanel() {
+        if (searchPanel == null) {
+            searchPanel = new SearchResultsPanel();
+            searchPanel.setOnJump(this::jumpToMessage);
+            searchPanel.setOnPage(page -> {
+                if (activeSearch != null) runSearch(activeSearch, page);
+            });
+            searchPanel.setOnSortOldestFirst(oldest -> {
+                if (activeSearch != null) runSearch(activeSearch.withOldestFirst(oldest), 0);
+            });
+            searchPanel.setOnRemoveFilter(f -> {
+                if (activeSearch != null) runSearch(activeSearch.without(f), 0);
+            });
+            searchPanel.setOnClose(this::closeSearchPanel);
+            // Full width even while the sidebar slides narrower: it slides away (clipped) instead
+            // of squeezing and re-wrapping its cards on every frame.
+            searchPanel.setMinWidth(SearchResultsPanel.WIDTH);
+            StackPane.setAlignment(searchPanel, Pos.TOP_LEFT);
+        }
+        searchPanel.setOpacity(1);
+        if (!isSearchPanelShown()) sidebarSlot.getChildren().setAll(searchPanel);
+        // also when reopened halfway through the close slide
+        if (sidebarSlot.getPrefWidth() != SearchResultsPanel.WIDTH) animateSidebar(SearchResultsPanel.WIDTH);
+    }
+
+    /**
+     * Drops the search and slides the results away; only once the slide is done do the members
+     * come back (fading in), or the sidebar stays closed if it was hidden before.
+     */
+    private void closeSearchPanel() {
+        searchEpoch++;
+        activeSearch = null;
+        if (!isSearchPanelShown()) return;
+        double target = friendsSectionVisible ? FRIENDS_SECTION_WIDTH : 0;
+        animateSidebar(target, searchPanel, () -> {
+            if (activeSearch != null || !isSearchPanelShown()) return;
+            sidebarSlot.getChildren().setAll(membersSection);
+            searchPanel.setOpacity(1);
+            if (target > 0) {
+                membersSection.setOpacity(0);
+                FadeTransition in = new FadeTransition(Duration.millis(150), membersSection);
+                in.setToValue(1);
+                in.play();
+            }
+        });
+    }
+
+    /** Channel switch: palette and results belong to the old channel. */
+    private void closeSearch() {
+        if (searchPalette != null) searchPalette.close();
+        closeSearchPanel();
     }
 
     // ── Misc ──────────────────────────────────────────────────────────────────
