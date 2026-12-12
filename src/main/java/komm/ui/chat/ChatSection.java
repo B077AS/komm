@@ -15,7 +15,9 @@ import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 import javafx.animation.*;
 import komm.App;
+import komm.model.dto.response.MessageWindowResponse;
 import komm.model.dto.summary.ChannelSummary;
+import komm.service.MessageService;
 import komm.model.dto.summary.GifResult;
 import komm.ui.attachments.AttachmentDisplayBuilder;
 import komm.ui.attachments.AttachmentBarSlot;
@@ -32,6 +34,10 @@ import komm.ui.emojis.EmojiMessageContent;
 import komm.ui.emojis.EmojiMessageItem;
 import komm.ui.emojis.EmojiReactionBar;
 import komm.ui.mention.Mentions;
+import komm.ui.search.SearchPalette;
+import komm.ui.search.SearchQuery;
+import komm.ui.search.SearchResultsPanel;
+import komm.model.dto.response.MessageSearchResponse;
 import komm.websocket.messages.payloads.ChannelMessageEditedPayload;
 import komm.websocket.messages.payloads.MessageEditPayload;
 import komm.ui.sections.ServerMembersSection;
@@ -124,6 +130,19 @@ public class ChatSection extends VBox {
 
     private StackPane sidebarSlot;
     private boolean friendsSectionVisible = true;
+    private ServerMembersSection membersSection;
+    private Timeline sidebarTimeline;
+
+    // ── Message search ────────────────────────────────────────────────────────
+
+    private SearchPalette searchPalette;
+    /** Replaces the members list in {@link #sidebarSlot} while a search is shown. */
+    private SearchResultsPanel searchPanel;
+    /** The search the results panel shows; null = no search. */
+    private SearchQuery activeSearch;
+    /** Bumped per search request and on close: a late response for an older one is dropped. */
+    private long searchEpoch = 0;
+    private String activeChannelName;
 
     // ── State ─────────────────────────────────────────────────────────────────
 
@@ -143,56 +162,27 @@ public class ChatSection extends VBox {
     /** sender → sequence number of their latest message in the active channel (higher = more recent). */
     private final Map<UUID, Long> lastSpokeSeq = new HashMap<>();
     private long speakSeq = 0;
-    private LocalDateTime oldestMessageTimestamp;
-    private volatile boolean isFetchingHistory = false;
-    private boolean allHistoryLoaded = false;
+    // ── History window (see VirtualMessageList "Window model") ────────────────
+    // All of this is touched on the FX thread only.
 
-    private record FetchResult(UUID channelId, boolean isInitialLoad,
-                               List<MessageReceivedPayload> messages) {}
-
-    private UUID pendingFetchChannelId;
-    private LocalDateTime pendingFetchBefore;
-    private boolean pendingFetchIsInitialLoad;
-
-    private final Service<FetchResult> fetchService = new Service<>() {
-        @Override
-        protected Task<FetchResult> createTask() {
-            final UUID cid    = pendingFetchChannelId;
-            final LocalDateTime before = pendingFetchBefore;
-            final boolean initial = pendingFetchIsInitialLoad;
-            return new Task<>() {
-                @Override
-                protected FetchResult call() throws Exception {
-                    List<MessageReceivedPayload> page =
-                            App.getServices().installation().getMessageService()
-                                    .getMessages(cid, before, PAGE_SIZE);
-                    if (page != null && !page.isEmpty()) {
-                        Set<UUID> senderIds = page.stream()
-                                .flatMap(m -> Stream.of(m.getSenderId(), m.getReplyToSenderId()))
-                                .filter(Objects::nonNull)
-                                .collect(Collectors.toSet());
-                        Set<UUID> toResolve = new HashSet<>(senderIds);
-                        // mentioned users too, so pills render with their names in one batch
-                        for (MessageReceivedPayload m : page) {
-                            toResolve.addAll(Mentions.ids(m.getContent()));
-                            toResolve.addAll(Mentions.ids(m.getReplyToContent()));
-                        }
-                        App.getAvatarCache().resolveAll(toResolve).join();
-                        App.getAvatarCache().preloadImages(senderIds);
-                        // inline pictures go to the disk cache now, not onto the heap for the session
-                        for (MessageReceivedPayload m : page) {
-                            if (AttachmentDisplayBuilder.offloadInlineImage(
-                                    m.getMessageId(), m.getFileType(), m.getFile64())) {
-                                m.setFile64(null);
-                            }
-                        }
-                    }
-                    return new FetchResult(cid, initial,
-                            page != null ? page : List.of());
-                }
-            };
-        }
-    };
+    /** The channel has messages older than the first loaded row. */
+    private boolean hasOlderHistory = true;
+    private boolean loadingOlder = false;
+    private boolean loadingNewer = false;
+    /** A whole-slice load (channel open, jump to a message, jump to present) is in flight. */
+    private boolean loadingWindow = false;
+    /**
+     * Bumped whenever the loaded slice is about to be replaced (channel switch, jump): results
+     * of loads started before are dropped, so a late page never lands in the wrong slice.
+     */
+    private long windowEpoch = 0;
+    /**
+     * Live messages that arrived while the list was detached from the present or while a slice
+     * load was in flight. Merged in when a loaded slice reaches the newest message: they may
+     * have been saved after the server answered, and would otherwise be missing.
+     */
+    private final LinkedHashMap<UUID, MessageReceivedPayload> liveBuffer = new LinkedHashMap<>();
+    private static final int LIVE_BUFFER_MAX = 200;
 
     private String pendingReactionMessageId;
     private String pendingReactionEmoji;
@@ -270,9 +260,10 @@ public class ChatSection extends VBox {
         rootStack.getChildren().addAll(chatView, streamSection);
 
         if (server != null) {
-            ServerMembersSection membersSection = new ServerMembersSection(server);
+            membersSection = new ServerMembersSection(server);
             sidebarSlot = new StackPane(membersSection);
-            sidebarSlot.setMaxWidth(FRIENDS_SECTION_WIDTH);
+            // pref = the animated width (members 240, search results 380, hidden 0)
+            sidebarSlot.setMaxWidth(Region.USE_PREF_SIZE);
             sidebarSlot.setPrefWidth(FRIENDS_SECTION_WIDTH);
             sidebarSlot.minWidthProperty().bind(sidebarSlot.prefWidthProperty());
             StackPane.setAlignment(membersSection, Pos.TOP_LEFT);
@@ -285,14 +276,20 @@ public class ChatSection extends VBox {
             HBox.setHgrow(rootStack, Priority.ALWAYS);
             VBox.setVgrow(contentRow, Priority.ALWAYS);
             getChildren().addAll(chatHeader, contentRow);
+
+            chatHeader.setOnSearch(this::openSearchPalette);
+            addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+                if (e.getCode() == KeyCode.F && e.isShortcutDown() && !e.isShiftDown() && !e.isAltDown()) {
+                    openSearchPalette();
+                    e.consume();
+                }
+            });
         } else {
             VBox.setVgrow(rootStack, Priority.ALWAYS);
             getChildren().addAll(chatHeader, rootStack);
         }
         installDragDrop();
 
-        fetchService.setOnSucceeded(e -> onFetchSucceeded());
-        fetchService.setOnFailed(e -> onFetchFailed());
         reactionService.setOnFailed(e -> log.error(
                 pendingReactionIsAdd ? "Failed to add reaction" : "Failed to remove reaction",
                 reactionService.getException()));
@@ -412,12 +409,12 @@ public class ChatSection extends VBox {
     public void setActiveChannel(ChannelSummary channel) {
         this.activeTextChannelId = channel.getChannelId();
         markActiveChannelReadNow(activeTextChannelId);
-        this.oldestMessageTimestamp = null;
-        this.allHistoryLoaded = false;
-        this.isFetchingHistory = false;
         this.isAtBottom = true;
 
         Platform.runLater(() -> {
+            resetWindowState();
+            closeSearch();
+            activeChannelName = channel.getChannelName();
             virtualList.clear();
             messageItemMap.clear();
             activeEditItems.clear();
@@ -435,12 +432,14 @@ public class ChatSection extends VBox {
             mentionViewers = List.of();
             loadMentionViewers(channel.getChannelId());
 
-            fetchPage(channel.getChannelId(), null, true);
+            loadLatestWindow();
         });
     }
 
     public void clearAndShowWelcome() {
         Platform.runLater(() -> {
+            resetWindowState();
+            closeSearch();
             virtualList.clear();
             messageItemMap.clear();
             activeTextChannelId = null;
@@ -542,8 +541,25 @@ public class ChatSection extends VBox {
             if (payload.getChannelId() == null
                     || !payload.getChannelId().equals(activeTextChannelId)) return;
             noteSpeaker(payload);
+            if (loadingWindow || virtualList.hasNewer()) bufferLiveMessage(payload);
+            // While detached the list ignores it; the buffer brings it in once the slice reaches the present.
             virtualList.appendMessage(payload);
         });
+    }
+
+    private void bufferLiveMessage(MessageReceivedPayload payload) {
+        liveBuffer.put(payload.getMessageId(), payload);
+        // Overflowing only drops the oldest: those are already saved, so the page that
+        // eventually reaches the present contains them anyway.
+        while (liveBuffer.size() > LIVE_BUFFER_MAX) {
+            liveBuffer.remove(liveBuffer.keySet().iterator().next());
+        }
+    }
+
+    /** The payload of a loaded or buffered message, for live edits/reactions/poll updates. */
+    private MessageReceivedPayload payloadOf(UUID messageId) {
+        MessageReceivedPayload p = virtualList.payload(messageId);
+        return p != null ? p : liveBuffer.get(messageId);
     }
 
     // ── @mentions ─────────────────────────────────────────────────────────────
@@ -592,6 +608,7 @@ public class ChatSection extends VBox {
 
     public void removeMessage(UUID messageId) {
         Platform.runLater(() -> {
+            liveBuffer.remove(messageId);
             if (!virtualList.containsId(messageId)) return;
             virtualList.removeById(messageId);
             messageItemMap.remove(messageId);
@@ -606,7 +623,7 @@ public class ChatSection extends VBox {
 
     public void addReaction(UUID messageId, String emojiChar, boolean isSelf) {
         Platform.runLater(() -> {
-            applyReactionToModel(virtualList.payload(messageId), emojiChar, isSelf, true);
+            applyReactionToModel(payloadOf(messageId), emojiChar, isSelf, true);
             EmojiMessageItem live = messageItemMap.get(messageId);
             if (live != null) live.getBubble().getReactionBar().incrementReaction(emojiChar, isSelf);
         });
@@ -614,7 +631,7 @@ public class ChatSection extends VBox {
 
     public void removeReaction(UUID messageId, String emojiChar, boolean isSelf) {
         Platform.runLater(() -> {
-            applyReactionToModel(virtualList.payload(messageId), emojiChar, isSelf, false);
+            applyReactionToModel(payloadOf(messageId), emojiChar, isSelf, false);
             EmojiMessageItem live = messageItemMap.get(messageId);
             if (live != null) live.getBubble().getReactionBar().decrementReaction(emojiChar, isSelf);
         });
@@ -704,53 +721,189 @@ public class ChatSection extends VBox {
 
     // ── History fetch ─────────────────────────────────────────────────────────
 
-    private void fetchOlderMessages() {
-        if (activeTextChannelId == null || isFetchingHistory || allHistoryLoaded) return;
-        fetchPage(activeTextChannelId, oldestMessageTimestamp, false);
+    /** Forgets the loaded slice's paging state; in-flight loads for it will be dropped. */
+    private void resetWindowState() {
+        windowEpoch++;
+        hasOlderHistory = true;
+        loadingOlder = false;
+        loadingNewer = false;
+        loadingWindow = false;
+        liveBuffer.clear();
     }
 
-    private void fetchPage(UUID channelId, LocalDateTime before, boolean isInitialLoad) {
-        isFetchingHistory = true;
-        pendingFetchChannelId = channelId;
-        pendingFetchBefore = before;
-        pendingFetchIsInitialLoad = isInitialLoad;
-        fetchService.restart();
+    /** Starts a whole-slice load: everything still in flight for the current slice is dropped. */
+    private void beginWindowLoad() {
+        windowEpoch++;
+        loadingOlder = false;
+        loadingNewer = false;
+        loadingWindow = true;
     }
 
-    private void onFetchSucceeded() {
-        FetchResult result = fetchService.getValue();
-        if (result == null) return;
+    /**
+     * Fetches one slice off the FX thread, prepares it for display (names, avatars, inline
+     * images to disk), then hands it to {@code onLoaded} on the FX thread — unless the channel
+     * changed or the slice was replaced meanwhile, in which case nothing runs.
+     */
+    private void loadWindow(MessageService.WindowMode mode, UUID anchorId, LocalDateTime anchorSentAt,
+                            java.util.function.Consumer<MessageWindowResponse> onLoaded,
+                            java.util.function.Consumer<Throwable> onFailed) {
+        final UUID cid = activeTextChannelId;
+        final long epoch = windowEpoch;
+        if (cid == null) return;
+        Thread.ofVirtual().start(() -> {
+            try {
+                MessageWindowResponse window = App.getServices().installation().getMessageService()
+                        .getWindow(cid, mode, anchorId, anchorSentAt, PAGE_SIZE);
+                prepareForDisplay(window.getMessages());
+                Platform.runLater(() -> {
+                    if (epoch == windowEpoch && cid.equals(activeTextChannelId)) onLoaded.accept(window);
+                });
+            } catch (Throwable t) {
+                Platform.runLater(() -> {
+                    if (epoch == windowEpoch && cid.equals(activeTextChannelId)) onFailed.accept(t);
+                });
+            }
+        });
+    }
 
-        if (!result.channelId().equals(activeTextChannelId)) {
-            isFetchingHistory = false;
-            return;
+    /** Off the FX thread: resolves names/avatars in one batch and moves inline pictures to the disk cache. */
+    private static void prepareForDisplay(List<MessageReceivedPayload> page) {
+        if (page == null || page.isEmpty()) return;
+        Set<UUID> senderIds = page.stream()
+                .flatMap(m -> Stream.of(m.getSenderId(), m.getReplyToSenderId()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<UUID> toResolve = new HashSet<>(senderIds);
+        // mentioned users too, so pills render with their names in one batch
+        for (MessageReceivedPayload m : page) {
+            toResolve.addAll(Mentions.ids(m.getContent()));
+            toResolve.addAll(Mentions.ids(m.getReplyToContent()));
         }
-
-        List<MessageReceivedPayload> page = result.messages();
-        if (page.isEmpty()) {
-            allHistoryLoaded = true;
-            isFetchingHistory = false;
-            return;
+        App.getAvatarCache().resolveAll(toResolve).join();
+        App.getAvatarCache().preloadImages(senderIds);
+        // inline pictures go to the disk cache now, not onto the heap for the session
+        for (MessageReceivedPayload m : page) {
+            if (AttachmentDisplayBuilder.offloadInlineImage(
+                    m.getMessageId(), m.getFileType(), m.getFile64())) {
+                m.setFile64(null);
+            }
         }
+    }
 
-        Collections.reverse(page);
+    /**
+     * {@code page} (which reaches the newest message) plus the buffered live messages it misses,
+     * i.e. those saved after the server answered. Clears the buffer.
+     */
+    private List<MessageReceivedPayload> withBufferedLive(List<MessageReceivedPayload> page) {
+        if (liveBuffer.isEmpty()) return page;
+        MessageReceivedPayload tail = !page.isEmpty() ? page.getLast() : virtualList.lastPayload();
+        LocalDateTime floor = tail != null ? tail.getSentAt() : null;
+        Set<UUID> inPage = page.stream().map(MessageReceivedPayload::getMessageId).collect(Collectors.toSet());
+        List<MessageReceivedPayload> merged = new ArrayList<>(page);
+        for (MessageReceivedPayload m : liveBuffer.values()) {
+            if (inPage.contains(m.getMessageId())) continue;
+            if (floor != null && m.getSentAt() != null && m.getSentAt().isBefore(floor)) continue;
+            merged.add(m);
+        }
+        liveBuffer.clear();
+        return merged;
+    }
 
-        if (result.isInitialLoad()) {
+    /** Loads the newest page and pins to the bottom: channel open and "jump to present". */
+    private void loadLatestWindow() {
+        beginWindowLoad();
+        loadWindow(MessageService.WindowMode.LATEST, null, null, window -> {
+            loadingWindow = false;
+            hasOlderHistory = window.isHasOlder();
+            List<MessageReceivedPayload> page = withBufferedLive(window.getMessages());
             // page is oldest → newest here, so later messages get the higher sequence numbers
             for (MessageReceivedPayload m : page) noteSpeaker(m);
-            virtualList.setInitial(page);
-        } else {
-            virtualList.prepend(page);
-        }
-
-        oldestMessageTimestamp = page.get(0).getSentAt();
-        if (page.size() < PAGE_SIZE) allHistoryLoaded = true;
-        isFetchingHistory = false;
+            virtualList.replaceWindow(page, false, null);
+        }, error -> {
+            loadingWindow = false;
+            log.error("Failed to fetch messages", error);
+        });
     }
 
-    private void onFetchFailed() {
-        log.error("Failed to fetch messages", fetchService.getException());
-        isFetchingHistory = false;
+    private void fetchOlderMessages() {
+        if (activeTextChannelId == null || loadingOlder || loadingWindow || !hasOlderHistory) return;
+        MessageReceivedPayload first = virtualList.firstPayload();
+        if (first == null) return;
+        loadingOlder = true;
+        loadWindow(MessageService.WindowMode.BEFORE, first.getMessageId(), first.getSentAt(), window -> {
+            loadingOlder = false;
+            hasOlderHistory = window.isHasOlder();
+            virtualList.prepend(window.getMessages());
+        }, error -> {
+            loadingOlder = false;
+            log.error("Failed to fetch older messages", error);
+        });
+    }
+
+    /** Scrolling near the end of a detached slice: load the next newer page. */
+    private void fetchNewerMessages() {
+        if (activeTextChannelId == null || loadingNewer || loadingWindow || !virtualList.hasNewer()) return;
+        MessageReceivedPayload last = virtualList.lastPayload();
+        if (last == null) return;
+        loadingNewer = true;
+        loadWindow(MessageService.WindowMode.AFTER, last.getMessageId(), last.getSentAt(), window -> {
+            loadingNewer = false;
+            boolean reachedPresent = !window.isHasNewer();
+            List<MessageReceivedPayload> page = reachedPresent
+                    ? withBufferedLive(window.getMessages()) : window.getMessages();
+            virtualList.appendNewer(page, !reachedPresent);
+        }, error -> {
+            loadingNewer = false;
+            log.error("Failed to fetch newer messages", error);
+        });
+    }
+
+    /**
+     * Scrolls to {@code messageId} in the active channel and flashes it. A message that isn't
+     * loaded is fetched with the messages around it, replacing the loaded slice; scrolling from
+     * there loads older/newer pages as usual, and "jump to present" returns to the newest.
+     */
+    public void jumpToMessage(UUID messageId) {
+        if (messageId == null || activeTextChannelId == null) return;
+        if (virtualList.scrollToMessage(messageId)) return;
+        beginWindowLoad();
+        loadWindow(MessageService.WindowMode.AROUND, messageId, null, window -> {
+            loadingWindow = false;
+            hasOlderHistory = window.isHasOlder();
+            List<MessageReceivedPayload> page = window.isHasNewer()
+                    ? window.getMessages() : withBufferedLive(window.getMessages());
+            virtualList.replaceWindow(page, window.isHasNewer(), messageId);
+        }, error -> {
+            loadingWindow = false;
+            String text;
+            if (error instanceof MessageService.WindowUnsupportedException) {
+                text = "This server needs an update to jump to older messages.";
+            } else if (error instanceof komm.api.HttpStatusException hse && hse.getStatusCode() == 404) {
+                text = "That message was deleted.";
+            } else {
+                log.error("Failed to jump to message {}", messageId, error);
+                text = "Couldn't load that message.";
+            }
+            new CustomNotification("Message unavailable", text,
+                    new FontIcon(MaterialDesignC.CANCEL)).showNotification();
+        });
+    }
+
+    /** The scroll-to-bottom button: back to the newest message, reloading it if a jump left it. */
+    private void jumpToPresent() {
+        if (virtualList.hasNewer()) {
+            loadLatestWindow();
+            return;
+        }
+        if (loadingWindow) {
+            // A jump still in flight would yank the view away after this; cancel it.
+            windowEpoch++;
+            loadingWindow = false;
+            liveBuffer.clear();
+        }
+        isAtBottom = true;
+        updateScrollToBottomBtn();
+        virtualList.scrollToBottom();
     }
 
     // ── Scroll-to-bottom button ───────────────────────────────────────────────
@@ -930,6 +1083,9 @@ public class ChatSection extends VBox {
 
         item.getBubble().setOnDelete(() -> sendDeleteMessage(msg.getMessageId()));
         item.getBubble().setOnReply(bubble -> openReplyBar(msg));
+        if (msg.getRepliedToId() != null) {
+            item.setOnReplyStripClicked(() -> jumpToMessage(msg.getRepliedToId()));
+        }
         item.getBubble().setOnAllPopupsClosed(item::onAllPopupsClosed);
         boolean canEdit = isOwn && msg.getMessageType() != MessageReceivedPayload.MessageType.GIF
                 && msg.getMessageType() != MessageReceivedPayload.MessageType.URL_IMAGE
@@ -1265,7 +1421,7 @@ public class ChatSection extends VBox {
      */
     public void updatePoll(PollUpdatedPayload p) {
         Platform.runLater(() -> {
-            MessageReceivedPayload target = virtualList.payload(p.getMessageId());
+            MessageReceivedPayload target = payloadOf(p.getMessageId());
             if (target == null || target.getMessageType() != MessageReceivedPayload.MessageType.POLL) return;
             PollSummary next = p.getPoll();
             if (next.getMyOptionIds() == null && target.getPoll() != null) {
@@ -1401,7 +1557,7 @@ public class ChatSection extends VBox {
 
     public void updateMessage(ChannelMessageEditedPayload p) {
         Platform.runLater(() -> {
-            MessageReceivedPayload target = virtualList.payload(p.getMessageId());
+            MessageReceivedPayload target = payloadOf(p.getMessageId());
             if (target == null) return;
             if (target.getMessageType() == MessageReceivedPayload.MessageType.GIF
                     || target.getMessageType() == MessageReceivedPayload.MessageType.URL_IMAGE
@@ -1462,6 +1618,10 @@ public class ChatSection extends VBox {
         virtualList = new VirtualMessageList();
         virtualList.setMessageNodeFactory(this::buildMessageItem);
         virtualList.setOnNearTop(this::fetchOlderMessages);
+        virtualList.setOnNearBottom(this::fetchNewerMessages);
+        virtualList.setHighlighter((node, remaining) -> {
+            if (node instanceof EmojiMessageItem item) item.flashHighlight(remaining);
+        });
         virtualList.setOnCellRetired((id, node) -> messageItemMap.remove(id, node));
         virtualList.setOnAtBottomChanged(atBottom -> {
             isAtBottom = atBottom;
@@ -1475,11 +1635,7 @@ public class ChatSection extends VBox {
         scrollToBottomBtn.getStyleClass().addAll(Styles.BUTTON_CIRCLE, Styles.ACCENT);
         scrollToBottomBtn.setOpacity(0.4);
         scrollToBottomBtn.setVisible(false);
-        scrollToBottomBtn.setOnAction(e -> {
-            isAtBottom = true;
-            updateScrollToBottomBtn();
-            virtualList.scrollToBottom();
-        });
+        scrollToBottomBtn.setOnAction(e -> jumpToPresent());
 
         scrollPaneWrapper = new StackPane(virtualList, scrollToBottomBtn);
         StackPane.setAlignment(scrollToBottomBtn, Pos.BOTTOM_RIGHT);
@@ -1601,22 +1757,149 @@ public class ChatSection extends VBox {
 
     private void toggleFriendsPanel() {
         if (sidebarSlot == null) return;
-        friendsSectionVisible = !friendsSectionVisible;
-        Timeline tl = new Timeline();
-        if (friendsSectionVisible) {
-            tl.getKeyFrames().addAll(
-                    new KeyFrame(Duration.ZERO,
-                            new KeyValue(sidebarSlot.prefWidthProperty(), 0)),
-                    new KeyFrame(Duration.millis(250),
-                            new KeyValue(sidebarSlot.prefWidthProperty(), FRIENDS_SECTION_WIDTH, Interpolator.EASE_BOTH)));
-        } else {
-            tl.getKeyFrames().addAll(
-                    new KeyFrame(Duration.ZERO,
-                            new KeyValue(sidebarSlot.prefWidthProperty(), FRIENDS_SECTION_WIDTH)),
-                    new KeyFrame(Duration.millis(250),
-                            new KeyValue(sidebarSlot.prefWidthProperty(), 0, Interpolator.EASE_BOTH)));
+        if (isSearchPanelShown()) {
+            // The members button while results are shown: back to the members list.
+            friendsSectionVisible = true;
+            closeSearchPanel();
+            return;
         }
-        tl.play();
+        friendsSectionVisible = !friendsSectionVisible;
+        animateSidebar(friendsSectionVisible ? FRIENDS_SECTION_WIDTH : 0);
+    }
+
+    /** Slides the right sidebar from its current width to {@code width}. */
+    private void animateSidebar(double width) {
+        animateSidebar(width, null, null);
+    }
+
+    /**
+     * Slides the right sidebar to {@code width}, optionally fading {@code fadeOut} to transparent
+     * on the way, then runs {@code onDone}. A newer slide cancels this one, {@code onDone} included.
+     */
+    private void animateSidebar(double width, Node fadeOut, Runnable onDone) {
+        if (sidebarTimeline != null) sidebarTimeline.stop();
+        KeyFrame start = fadeOut == null
+                ? new KeyFrame(Duration.ZERO, new KeyValue(sidebarSlot.prefWidthProperty(), sidebarSlot.getPrefWidth()))
+                : new KeyFrame(Duration.ZERO, new KeyValue(sidebarSlot.prefWidthProperty(), sidebarSlot.getPrefWidth()),
+                        new KeyValue(fadeOut.opacityProperty(), fadeOut.getOpacity()));
+        KeyFrame end = fadeOut == null
+                ? new KeyFrame(Duration.millis(250), new KeyValue(sidebarSlot.prefWidthProperty(), width, Interpolator.EASE_BOTH))
+                : new KeyFrame(Duration.millis(250), new KeyValue(sidebarSlot.prefWidthProperty(), width, Interpolator.EASE_BOTH),
+                        new KeyValue(fadeOut.opacityProperty(), 0.0, Interpolator.EASE_IN));
+        sidebarTimeline = new Timeline(start, end);
+        if (onDone != null) sidebarTimeline.setOnFinished(e -> onDone.run());
+        sidebarTimeline.play();
+    }
+
+    // ── Message search ────────────────────────────────────────────────────────
+
+    /** Header search button / Ctrl+F: the palette over the chat, pre-filled with the current search. */
+    private void openSearchPalette() {
+        if (sidebarSlot == null || activeTextChannelId == null || streamSection.getStreamCount() > 0) return;
+        if (searchPalette == null) {
+            searchPalette = new SearchPalette(this::mentionCandidates, this::mentionRecency);
+            searchPalette.setOnSearch(query -> runSearch(query, 0));
+            searchPalette.setOnClosed(() -> {
+                // reopened while the close animation ran: keep it
+                if (!searchPalette.isOpen()) rootStack.getChildren().remove(searchPalette);
+            });
+        }
+        if (searchPalette.isOpen()) return;
+        if (!rootStack.getChildren().contains(searchPalette)) rootStack.getChildren().add(searchPalette);
+        searchPalette.open(activeSearch != null ? activeSearch : SearchQuery.empty(), activeChannelName);
+    }
+
+    /** Runs {@code query} (page {@code page}, 0-based) and shows it in the results panel. */
+    private void runSearch(SearchQuery query, int page) {
+        final UUID cid = activeTextChannelId;
+        if (cid == null) return;
+        if (query.isEmpty()) {
+            closeSearchPanel();
+            return;
+        }
+        activeSearch = query;
+        final long epoch = ++searchEpoch;
+        showSearchPanel();
+        searchPanel.showLoading(query);
+        Thread.ofVirtual().start(() -> {
+            try {
+                MessageSearchResponse response = App.getServices().installation().getMessageService()
+                        .search(cid, query, page);
+                prepareForDisplay(response.getResults());
+                Platform.runLater(() -> {
+                    if (epoch == searchEpoch && cid.equals(activeTextChannelId)) searchPanel.showResults(query, response);
+                });
+            } catch (MessageService.SearchUnsupportedException e) {
+                Platform.runLater(() -> {
+                    if (epoch == searchEpoch) searchPanel.showError(
+                            "This server needs an update before its messages can be searched.", true);
+                });
+            } catch (Exception e) {
+                log.warn("Search in channel {} failed: {}", cid, e.getMessage());
+                String text = komm.api.HttpStatusException.extractMessage(e);
+                Platform.runLater(() -> {
+                    if (epoch == searchEpoch) searchPanel.showError(text, false);
+                });
+            }
+        });
+    }
+
+    private boolean isSearchPanelShown() {
+        return searchPanel != null && sidebarSlot != null && sidebarSlot.getChildren().contains(searchPanel);
+    }
+
+    /** Swaps the members list for the results panel and widens the sidebar for it. */
+    private void showSearchPanel() {
+        if (searchPanel == null) {
+            searchPanel = new SearchResultsPanel();
+            searchPanel.setOnJump(this::jumpToMessage);
+            searchPanel.setOnPage(page -> {
+                if (activeSearch != null) runSearch(activeSearch, page);
+            });
+            searchPanel.setOnSortOldestFirst(oldest -> {
+                if (activeSearch != null) runSearch(activeSearch.withOldestFirst(oldest), 0);
+            });
+            searchPanel.setOnRemoveFilter(f -> {
+                if (activeSearch != null) runSearch(activeSearch.without(f), 0);
+            });
+            searchPanel.setOnClose(this::closeSearchPanel);
+            // Full width even while the sidebar slides narrower: it slides away (clipped) instead
+            // of squeezing and re-wrapping its cards on every frame.
+            searchPanel.setMinWidth(SearchResultsPanel.WIDTH);
+            StackPane.setAlignment(searchPanel, Pos.TOP_LEFT);
+        }
+        searchPanel.setOpacity(1);
+        if (!isSearchPanelShown()) sidebarSlot.getChildren().setAll(searchPanel);
+        // also when reopened halfway through the close slide
+        if (sidebarSlot.getPrefWidth() != SearchResultsPanel.WIDTH) animateSidebar(SearchResultsPanel.WIDTH);
+    }
+
+    /**
+     * Drops the search and slides the results away; only once the slide is done do the members
+     * come back (fading in), or the sidebar stays closed if it was hidden before.
+     */
+    private void closeSearchPanel() {
+        searchEpoch++;
+        activeSearch = null;
+        if (!isSearchPanelShown()) return;
+        double target = friendsSectionVisible ? FRIENDS_SECTION_WIDTH : 0;
+        animateSidebar(target, searchPanel, () -> {
+            if (activeSearch != null || !isSearchPanelShown()) return;
+            sidebarSlot.getChildren().setAll(membersSection);
+            searchPanel.setOpacity(1);
+            if (target > 0) {
+                membersSection.setOpacity(0);
+                FadeTransition in = new FadeTransition(Duration.millis(150), membersSection);
+                in.setToValue(1);
+                in.play();
+            }
+        });
+    }
+
+    /** Channel switch: palette and results belong to the old channel. */
+    private void closeSearch() {
+        if (searchPalette != null) searchPalette.close();
+        closeSearchPanel();
     }
 
     // ── Misc ──────────────────────────────────────────────────────────────────
