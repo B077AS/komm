@@ -28,6 +28,9 @@ public class ChatHeader extends HBox {
     private Runnable onFriendsToggle;
     @Setter
     private Runnable onChatToggle;
+    /** Opens message search; unset = no search button (see {@link #setOnSearch}). */
+    private Runnable onSearch;
+    private Mode mode = Mode.CHAT;
 
     // ── Children ──────────────────────────────────────────────────────────────
 
@@ -81,7 +84,14 @@ public class ChatHeader extends HBox {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
+    /** Shows a search button in chat mode that runs {@code action} (null removes it). */
+    public void setOnSearch(Runnable action) {
+        onSearch = action;
+        setMode(mode, null);
+    }
+
     public void setMode(Mode mode, String streamTitle) {
+        this.mode = mode;
         controls.getChildren().clear();
 
         if (mode == Mode.CHAT) {
@@ -90,6 +100,15 @@ public class ChatHeader extends HBox {
                 rebuildChannelPill();
             } else {
                 leftPill.getChildren().clear();
+            }
+
+            if (onSearch != null) {
+                Button searchBtn = new Button(null, new FontIcon(Feather.SEARCH));
+                searchBtn.setFocusTraversable(false);
+                searchBtn.getStyleClass().addAll(Styles.BUTTON_ICON, Styles.FLAT, Styles.SMALL);
+                searchBtn.setTooltip(new javafx.scene.control.Tooltip("Search messages (Ctrl+F)"));
+                searchBtn.setOnAction(e -> onSearch.run());
+                controls.getChildren().add(searchBtn);
             }
 
             Button friendsBtn = new Button(null, new FontIcon(MaterialDesignF.FORMAT_LIST_BULLETED));
