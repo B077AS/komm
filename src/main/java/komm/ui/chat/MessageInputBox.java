@@ -241,6 +241,7 @@ public class MessageInputBox extends VBox {
 
     private HBox buildInputRow() {
         emojiArea = new EmojiTextArea(true);
+        emojiArea.setFocusGroup(this);
         emojiArea.setMaxLength(2000);
         emojiArea.setPromptText("Message");
         HBox.setHgrow(emojiArea, Priority.ALWAYS);

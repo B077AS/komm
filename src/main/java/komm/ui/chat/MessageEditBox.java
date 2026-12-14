@@ -46,6 +46,7 @@ public class MessageEditBox extends VBox {
 
     public MessageEditBox(String initialText, boolean hasAttachment) {
         editArea = new EmojiTextArea(false);
+        editArea.setFocusGroup(this);
         editArea.setMaxLength(2000);
         editArea.setText(initialText);
 

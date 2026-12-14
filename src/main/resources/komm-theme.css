@@ -193,7 +193,7 @@
 	-fx-graphic-text-gap: 6px;
 	-fx-text-fill: -color-button-fg;
 	-fx-alignment: CENTER;
-	-fx-padding: 5px 14px 5px 14px;
+	-fx-padding: 8px 12px 8px 12px;
 	-fx-cursor: hand;
 	-fx-font-size: 12px;
 	-fx-font-weight: bold;
@@ -308,7 +308,6 @@
 	-color-button-fg-pressed: -color-button-fg;
 	-color-button-border-pressed: transparent;
 	-fx-effect: none;
-	-fx-padding: 8px 12px 8px 12px;
 	-fx-font-size: 1em;
 	-fx-font-weight: normal;
 }
@@ -316,7 +315,7 @@
 /*@replace .button.flat:hover #0*/
 .button.flat:hover {
 	-fx-underline: false;
-	-fx-background-color: -color-base-6;
+	-fx-background-color: derive(-color-bg-middle, 18%); /* same as the dock */
 	-fx-border-color: transparent;
 }
 
@@ -2372,9 +2371,9 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 
 /*@after .tooltip #0*/
 .soundboard-slot {
-	-fx-background-color: -color-bg-subtle;
+	-fx-background-color: transparent;
 	-fx-background-radius: 3px;
-	-fx-border-color: -color-border-default;
+	-fx-border-color: -color-border-subtle;
 	-fx-border-width: 1px;
 	-fx-border-radius: 3px;
 	-fx-font-size: 11px;
@@ -2384,8 +2383,9 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 
 /*@after .tooltip #0*/
 .soundboard-slot:hover {
-	-fx-background-color: -color-bg-inset;
-	-fx-border-color: -color-accent-emphasis;
+	-fx-background-color: -color-overlay-3;
+	-fx-border-color: -color-border-default;
+	-fx-opacity: 1;
 }
 
 /*@after .tooltip #0*/
@@ -2397,17 +2397,18 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 /*@after .tooltip #0*/
 .soundboard-slot-empty {
 	-fx-background-color: transparent;
+	-fx-border-color: -color-border-default;
 	-fx-border-style: segments(4, 4) line-cap round;
 	-fx-text-fill: -color-fg-subtle;
 }
 
 /*@after .tooltip #0*/
 .soundboard-adv-card {
-	-fx-background-color: -color-bg-subtle;
-	-fx-background-radius: 6px;
-	-fx-border-color: -color-border-muted;
+	-fx-background-color: transparent;
+	-fx-background-radius: 3px;
+	-fx-border-color: -color-border-subtle;
 	-fx-border-width: 1px;
-	-fx-border-radius: 6px;
+	-fx-border-radius: 3px;
 }
 
 /*@after .tooltip #0*/
@@ -2752,4 +2753,32 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 	-color-button-bg-focused: -color-accent-subtle;
 	-color-button-fg-focused: -color-accent-fg;
 	-color-button-border-focused: -color-accent-emphasis;
+}
+
+/* One-of-several choices (screen share quality): the chip, outlined in the accent colour when picked. */
+.toggle-button.choice-chip {
+	-fx-background-color: transparent;
+	-fx-background-insets: 0;
+	-fx-background-radius: 3px;
+	-fx-border-color: -color-border-subtle;
+	-fx-border-radius: 3px;
+	-fx-border-width: 1px;
+	-fx-text-fill: -color-fg-muted;
+	-fx-font-size: 12px;
+	-fx-font-weight: bold;
+	-fx-padding: 5px 14px 5px 14px;
+	-fx-effect: none;
+	-fx-cursor: hand;
+}
+
+.toggle-button.choice-chip:hover {
+	-fx-background-color: -color-overlay-3;
+	-fx-border-color: -color-border-default;
+	-fx-text-fill: -color-fg-default;
+}
+
+.toggle-button.choice-chip:selected {
+	-fx-background-color: transparent;
+	-fx-border-color: -color-accent-emphasis;
+	-fx-text-fill: -color-accent-fg;
 }
