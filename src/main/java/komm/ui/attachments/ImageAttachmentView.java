@@ -15,6 +15,7 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
+import komm.ui.utils.ZoomableImage;
 import komm.App;
 import komm.media.ImageProbe;
 import komm.media.MediaImages;
@@ -243,7 +244,7 @@ final class ImageAttachmentView {
             if (ev.isPrimaryButtonDown() && modalMenu.isShowing()) modalMenu.hide();
         });
 
-        App.getModalPane().show(modalImage);
+        App.getModalPane().show(ZoomableImage.wrap(modalImage, () -> originalBytes(msg)));
         modalImage.requestFocus();
     }
 
