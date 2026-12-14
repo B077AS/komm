@@ -78,7 +78,7 @@ public class ScreenShareClient {
      * track that never recovers (viewers stay on "Waiting for stream"). On X11 and
      * Windows the first frame is effectively instant, so this deferral is Wayland-only.
      */
-    private static final boolean WAYLAND = com.sun.jna.Platform.isLinux()
+    private static final boolean WAYLAND = komm.utils.OS.isLinux()
             && (System.getenv("WAYLAND_DISPLAY") != null
                 || "wayland".equalsIgnoreCase(System.getenv("XDG_SESSION_TYPE")));
 

@@ -1,24 +1,28 @@
 package komm.webrtc.audio;
 
-import com.sun.jna.*;
-import com.sun.jna.platform.win32.Advapi32Util;
-import com.sun.jna.platform.win32.Guid;
-import com.sun.jna.platform.win32.Kernel32;
-import com.sun.jna.platform.win32.Ole32;
-import com.sun.jna.platform.win32.WinNT;
-import com.sun.jna.platform.win32.WinReg;
-import com.sun.jna.ptr.IntByReference;
-import com.sun.jna.ptr.PointerByReference;
-import com.sun.jna.win32.StdCallLibrary;
-import com.sun.jna.win32.W32APIOptions;
+import komm.utils.OS;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.Arrays;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 
 /**
  * Captures the Windows system render mix <em>excluding our own process tree</em> via
@@ -45,8 +49,18 @@ import java.util.function.Consumer;
  *       {@code Start}, and an event-driven {@code GetBuffer}/{@code ReleaseBuffer} loop.</li>
  * </ol>
  *
- * <p>All COM calls are made through raw vtable dispatch (there are no JNA bindings for
- * these interfaces). The instance is single-use: {@link #start} once, then {@link #stop}.</p>
+ * <h3>FFM, not JNA</h3>
+ * <p>All Win32 and COM calls go through the Foreign Function &amp; Memory API. COM methods are
+ * called through their vtable slots with downcall handles created once per signature, the
+ * capture loop's out-parameters are allocated once, and samples are read straight out of the
+ * WASAPI buffer — the steady state (100 packets a second for as long as a share streams audio)
+ * allocates nothing. The JNA version dispatched every call reflectively ({@code Function.invokeInt}
+ * with a fresh {@code Object[]}), allocated new by-reference holders per packet, copied each
+ * buffer into a {@code byte[]} and allocated a new output array per 10 ms frame.</p>
+ *
+ * <p>The instance is single-use: {@link #start} once, then {@link #stop}. The {@code byte[]}
+ * handed to the frame callback is reused for the next frame: consumers must copy what they keep
+ * ({@code CustomAudioSource.pushAudio} does).</p>
  *
  * <p>Requires Windows 10 build 19041+ (process loopback API). {@link #isSupported()} gates the
  * UI; any runtime activation/init failure throws from {@link #start} so the caller can disable
@@ -103,39 +117,61 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
     private static final int IUNKNOWN_RELEASE = 2;
 
     // ── GUIDs ────────────────────────────────────────────────────────────────
-    private static final Guid.GUID IID_IAUDIOCLIENT =
-            Guid.GUID.fromString("{1CB9AD4C-DBFA-4C32-B178-C2F568A703B2}");
-    private static final Guid.GUID IID_IAUDIOCAPTURECLIENT =
-            Guid.GUID.fromString("{C8ADBD64-E71E-48A0-A4DE-185C395CD317}");
-    private static final Guid.GUID IID_IUNKNOWN =
-            Guid.GUID.fromString("{00000000-0000-0000-C000-000000000046}");
-    private static final Guid.GUID IID_COMPLETION =
-            Guid.GUID.fromString("{41D949AB-9862-444A-80F6-C261334DA5EB}");
+    private static final String IID_IAUDIOCLIENT        = "1CB9AD4C-DBFA-4C32-B178-C2F568A703B2";
+    private static final String IID_IAUDIOCAPTURECLIENT = "C8ADBD64-E71E-48A0-A4DE-185C395CD317";
+    private static final String IID_IUNKNOWN            = "00000000-0000-0000-C000-000000000046";
+    private static final String IID_COMPLETION          = "41D949AB-9862-444A-80F6-C261334DA5EB";
     // IAgileObject — a marker interface (no methods). ActivateAudioInterfaceAsync requires the
     // completion handler to be agile; we satisfy that by handing back our own IUnknown vtable.
-    private static final Guid.GUID IID_IAGILEOBJECT =
-            Guid.GUID.fromString("{94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90}");
+    private static final String IID_IAGILEOBJECT        = "94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90";
 
-    private static final int PS = Native.POINTER_SIZE;
+    // ── Native bindings (FFM) ────────────────────────────────────────────────
+    private static final Linker LINKER = Linker.nativeLinker();
 
-    // ── Native library bindings ──────────────────────────────────────────────
-    public interface Mmdevapi extends StdCallLibrary {
-        Mmdevapi INSTANCE = Native.load("Mmdevapi", Mmdevapi.class, W32APIOptions.DEFAULT_OPTIONS);
-
-        int ActivateAudioInterfaceAsync(WString activationPath, Guid.GUID.ByReference riid,
-                                        Pointer activationParams, Pointer completionHandler,
-                                        PointerByReference activationOperation);
+    /** Win32 entry points, bound on first use (this class is only touched on Windows). */
+    private static final class Win32 {
+        static final MethodHandle CO_INITIALIZE_EX, CO_UNINITIALIZE, CREATE_EVENT_W, SET_EVENT,
+                WAIT_FOR_SINGLE_OBJECT, CLOSE_HANDLE, ACTIVATE_AUDIO_INTERFACE_ASYNC;
+        static {
+            SymbolLookup ole32 = SymbolLookup.libraryLookup("ole32", Arena.global());
+            SymbolLookup kernel32 = SymbolLookup.libraryLookup("kernel32", Arena.global());
+            SymbolLookup mmdevapi = SymbolLookup.libraryLookup("Mmdevapi", Arena.global());
+            CO_INITIALIZE_EX = down(ole32, "CoInitializeEx", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+            CO_UNINITIALIZE = down(ole32, "CoUninitialize", FunctionDescriptor.ofVoid());
+            CREATE_EVENT_W = down(kernel32, "CreateEventW",
+                    FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS));
+            SET_EVENT = down(kernel32, "SetEvent", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+            WAIT_FOR_SINGLE_OBJECT = down(kernel32, "WaitForSingleObject",
+                    FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+            CLOSE_HANDLE = down(kernel32, "CloseHandle", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+            ACTIVATE_AUDIO_INTERFACE_ASYNC = down(mmdevapi, "ActivateAudioInterfaceAsync",
+                    FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        }
+        private static MethodHandle down(SymbolLookup lib, String name, FunctionDescriptor fd) {
+            return LINKER.downcallHandle(lib.find(name).orElseThrow(
+                    () -> new UnsatisfiedLinkError("missing " + name)), fd);
+        }
     }
 
-    // COM callback signatures for our completion handler vtable.
-    public interface QueryInterfaceCB extends StdCallLibrary.StdCallCallback {
-        int invoke(Pointer thisPtr, Pointer riid, Pointer ppvObject);
-    }
-    public interface AddRefReleaseCB extends StdCallLibrary.StdCallCallback {
-        int invoke(Pointer thisPtr);
-    }
-    public interface ActivateCompletedCB extends StdCallLibrary.StdCallCallback {
-        int invoke(Pointer thisPtr, Pointer activateOperation);
+    /**
+     * COM method signatures. Each handle takes the method's address (read from the object's
+     * vtable) as its first argument, then {@code this}, then the method's own parameters.
+     */
+    private static final class Com {
+        /** HRESULT/ULONG m(this) — Release, Start, Stop. */
+        static final MethodHandle NO_ARGS = LINKER.downcallHandle(FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        /** HRESULT m(this, ptr) — SetEventHandle, GetNextPacketSize. */
+        static final MethodHandle PTR = LINKER.downcallHandle(FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+        /** HRESULT m(this, ptr, ptr) — GetActivateResult, GetService. */
+        static final MethodHandle PTR_PTR = LINKER.downcallHandle(FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+        /** HRESULT ReleaseBuffer(this, UINT32). */
+        static final MethodHandle INT = LINKER.downcallHandle(FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+        /** HRESULT GetBuffer(this, BYTE**, UINT32*, DWORD*, UINT64*, UINT64*). */
+        static final MethodHandle GET_BUFFER = LINKER.downcallHandle(
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        /** HRESULT Initialize(this, AUDCLNT_SHAREMODE, DWORD, REFERENCE_TIME, REFERENCE_TIME, WAVEFORMATEX*, LPCGUID). */
+        static final MethodHandle INITIALIZE = LINKER.downcallHandle(
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_LONG, ADDRESS, ADDRESS));
     }
 
     // ── State ────────────────────────────────────────────────────────────────
@@ -143,38 +179,34 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
     private Thread thread;
     private Consumer<byte[]> frameCallback;
 
-    // Kept alive for the duration so the GC never frees native callback/vtable memory.
-    private QueryInterfaceCB qiCb;
-    private AddRefReleaseCB addRefCb;
-    private AddRefReleaseCB releaseCb;
-    private ActivateCompletedCB activateCompletedCb;
-    private Memory handlerVtable;
-    private Memory handlerObject;
+    /**
+     * Holds the completion handler's vtable and upcall stubs. Freed only when this (single-use)
+     * object becomes unreachable, because COM may still Release the handler after activation.
+     */
+    private final Arena handlerArena = Arena.ofAuto();
+    private MemorySegment handlerObject;
     private final AtomicInteger handlerRefCount = new AtomicInteger(1);
 
     private final CountDownLatch activationLatch = new CountDownLatch(1);
-    private volatile Pointer asyncOperation;   // IActivateAudioInterfaceAsyncOperation*
+    private volatile MemorySegment asyncOperation;   // IActivateAudioInterfaceAsyncOperation*
 
     // Capture-thread-owned native handles
-    private Pointer audioClient;
-    private Pointer captureClient;
-    private WinNT.HANDLE eventHandle;
+    private MemorySegment audioClient = MemorySegment.NULL;
+    private MemorySegment captureClient = MemorySegment.NULL;
+    private volatile MemorySegment eventHandle = MemorySegment.NULL;
 
-    // Output mono accumulator
+    // Output mono accumulator and the (reused) frame handed to the callback
     private final short[] monoAccum = new short[OUT_FRAME_SAMPLES];
+    private final byte[] outFrame = new byte[OUT_FRAME_BYTES];
     private int monoCount = 0;
 
     // ── Capability gate ──────────────────────────────────────────────────────
 
     /** True only on Windows 10 build 19041+ where the process-loopback API exists. */
     public static boolean isSupported() {
-        if (!Platform.isWindows()) return false;
+        if (!OS.isWindows()) return false;
         try {
-            String build = Advapi32Util.registryGetStringValue(
-                    WinReg.HKEY_LOCAL_MACHINE,
-                    "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
-                    "CurrentBuildNumber");
-            return Integer.parseInt(build.trim()) >= 19041;
+            return OS.windowsBuild() >= 19041;
         } catch (Throwable t) {
             log.debug("[ScreenAudio] Could not read Windows build number: {}", t.getMessage());
             return false;
@@ -187,7 +219,8 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
      * Starts capture on a dedicated MTA daemon thread. Blocks until the WASAPI client
      * is activated and started (or throws if activation/initialization fails).
      *
-     * @param frameCallback receives one {@code byte[960]} (480 mono 16-bit LE samples) per 10 ms
+     * @param frameCallback receives one {@code byte[960]} (480 mono 16-bit LE samples) per 10 ms;
+     *                      the array is reused for the next frame
      */
     @Override
     public synchronized void start(Consumer<byte[]> frameCallback) {
@@ -199,23 +232,23 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
 
         thread = new Thread(() -> {
             boolean comInit = false;
-            try {
-                int hr = Ole32.INSTANCE.CoInitializeEx(null, COINIT_MULTITHREADED).intValue();
+            try (Arena arena = Arena.ofConfined()) {
+                int hr = (int) Win32.CO_INITIALIZE_EX.invokeExact(MemorySegment.NULL, COINIT_MULTITHREADED);
                 // S_OK or S_FALSE (already initialized) are both fine.
                 comInit = (hr >= 0);
 
-                activate();          // → audioClient
-                initializeClient();  // Initialize + SetEventHandle + GetService + Start
+                activate(arena);           // → audioClient
+                initializeClient(arena);   // Initialize + SetEventHandle + GetService + Start
 
                 startupGate.countDown();
-                captureLoop();
+                captureLoop(arena);
             } catch (Throwable t) {
                 startupError[0] = t;
                 startupGate.countDown();
             } finally {
                 cleanupNative();
                 if (comInit) {
-                    try { Ole32.INSTANCE.CoUninitialize(); } catch (Throwable ignored) {}
+                    try { Win32.CO_UNINITIALIZE.invokeExact(); } catch (Throwable ignored) {}
                 }
             }
         }, "screen-audio-capture");
@@ -244,8 +277,9 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
         if (!running.getAndSet(false)) return;
         if (thread != null) {
             // Nudge the event so the loop wakes promptly instead of waiting out its timeout.
-            if (eventHandle != null) {
-                try { Kernel32.INSTANCE.SetEvent(eventHandle); } catch (Throwable ignored) {}
+            MemorySegment ev = eventHandle;
+            if (!ev.equals(MemorySegment.NULL)) {
+                try { int ignored = (int) Win32.SET_EVENT.invokeExact(ev); } catch (Throwable ignored) {}
             }
             try { thread.join(1500); } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
@@ -260,28 +294,25 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
 
     // ── Activation (async COM) ───────────────────────────────────────────────
 
-    private void activate() throws Exception {
+    private void activate(Arena arena) throws Throwable {
         buildCompletionHandler();
 
         // AUDIOCLIENT_ACTIVATION_PARAMS { int ActivationType; { DWORD pid; int mode; } }  (12 bytes)
-        Memory params = new Memory(12);
-        params.setInt(0, ACTIVATION_TYPE_PROCESS_LOOPBACK);
-        params.setInt(4, (int) ProcessHandle.current().pid());
-        params.setInt(8, PROCESS_LOOPBACK_MODE_EXCLUDE);
+        MemorySegment params = arena.allocate(12, 8);
+        params.set(JAVA_INT, 0, ACTIVATION_TYPE_PROCESS_LOOPBACK);
+        params.set(JAVA_INT, 4, (int) ProcessHandle.current().pid());
+        params.set(JAVA_INT, 8, PROCESS_LOOPBACK_MODE_EXCLUDE);
 
         // PROPVARIANT { VARTYPE vt; … ; BLOB { ULONG cbSize; void* pBlobData; } }  (24 bytes, x64)
-        Memory propvariant = new Memory(24);
-        propvariant.clear();
-        propvariant.setShort(0, (short) VT_BLOB);
-        propvariant.setInt(8, (int) params.size());   // BLOB.cbSize
-        propvariant.setPointer(16, params);            // BLOB.pBlobData
+        MemorySegment propvariant = arena.allocate(24, 8);
+        propvariant.set(JAVA_SHORT, 0, (short) VT_BLOB);
+        propvariant.set(JAVA_INT, 8, (int) params.byteSize());   // BLOB.cbSize
+        propvariant.set(ADDRESS, 16, params);                     // BLOB.pBlobData
 
-        Guid.GUID.ByReference riid = new Guid.GUID.ByReference(IID_IAUDIOCLIENT);
-
-        PointerByReference op = new PointerByReference();
-        int hr = Mmdevapi.INSTANCE.ActivateAudioInterfaceAsync(
-                new WString(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK),
-                riid, propvariant, handlerObject, op);
+        MemorySegment op = arena.allocate(ADDRESS);
+        int hr = (int) Win32.ACTIVATE_AUDIO_INTERFACE_ASYNC.invokeExact(
+                wideString(arena, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK),
+                guid(arena, IID_IAUDIOCLIENT), propvariant, handlerObject, op);
         if (hr != S_OK) {
             throw new IllegalStateException("ActivateAudioInterfaceAsync failed: " + hrHex(hr));
         }
@@ -290,61 +321,87 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
             throw new IllegalStateException("Activation completion handler timed out");
         }
 
-        Pointer asyncOp = (asyncOperation != null) ? asyncOperation : op.getValue();
-        if (asyncOp == null) {
+        MemorySegment asyncOp = asyncOperation != null ? asyncOperation : op.get(ADDRESS, 0);
+        if (asyncOp.equals(MemorySegment.NULL)) {
             throw new IllegalStateException("No async operation returned from activation");
         }
 
         // IActivateAudioInterfaceAsyncOperation::GetActivateResult(HRESULT*, IUnknown**)
-        IntByReference activateResult = new IntByReference();
-        PointerByReference activatedInterface = new PointerByReference();
-        int ghr = comInvoke(asyncOp, IASYNCOP_GETACTIVATERESULT, activateResult, activatedInterface);
+        MemorySegment activateResult = arena.allocate(JAVA_INT);
+        MemorySegment activatedInterface = arena.allocate(ADDRESS);
+        int ghr = (int) Com.PTR_PTR.invokeExact(vfn(asyncOp, IASYNCOP_GETACTIVATERESULT), asyncOp,
+                activateResult, activatedInterface);
         // Done with the async operation regardless of outcome.
-        try { comInvoke(asyncOp, IUNKNOWN_RELEASE); } catch (Throwable ignored) {}
+        try { int ignored = (int) Com.NO_ARGS.invokeExact(vfn(asyncOp, IUNKNOWN_RELEASE), asyncOp); } catch (Throwable ignored) {}
         asyncOperation = null;
 
         if (ghr != S_OK) {
             throw new IllegalStateException("GetActivateResult failed: " + hrHex(ghr));
         }
-        if (activateResult.getValue() != S_OK) {
-            throw new IllegalStateException("Activation result error: " + hrHex(activateResult.getValue()));
+        if (activateResult.get(JAVA_INT, 0) != S_OK) {
+            throw new IllegalStateException("Activation result error: " + hrHex(activateResult.get(JAVA_INT, 0)));
         }
-        audioClient = activatedInterface.getValue();
-        if (audioClient == null) {
+        audioClient = activatedInterface.get(ADDRESS, 0);
+        if (audioClient.equals(MemorySegment.NULL)) {
             throw new IllegalStateException("Activation returned a null IAudioClient");
         }
     }
 
-    private void buildCompletionHandler() {
-        qiCb = (thisPtr, riid, ppvObject) -> {
-            Guid.GUID req = new Guid.GUID(riid);
-            boolean match = req.equals(IID_IUNKNOWN)
-                    || req.equals(IID_COMPLETION)
-                    || req.equals(IID_IAGILEOBJECT);
-            if (match) {
-                ppvObject.setPointer(0, thisPtr);
-                handlerRefCount.incrementAndGet();
-                return S_OK;
-            }
-            ppvObject.setLong(0, 0L);
-            return E_NOINTERFACE;
-        };
-        addRefCb = thisPtr -> handlerRefCount.incrementAndGet();
-        releaseCb = thisPtr -> handlerRefCount.decrementAndGet();
-        activateCompletedCb = (thisPtr, activateOperation) -> {
-            this.asyncOperation = activateOperation;
-            activationLatch.countDown();
+    /** IActivateAudioInterfaceCompletionHandler: a one-slot object pointing at a 4-entry vtable of upcalls. */
+    private void buildCompletionHandler() throws ReflectiveOperationException {
+        MethodHandles.Lookup lookup = MethodHandles.lookup();
+        MethodType threeAddr = MethodType.methodType(int.class, MemorySegment.class, MemorySegment.class, MemorySegment.class);
+        MethodType oneAddr = MethodType.methodType(int.class, MemorySegment.class);
+        MethodType twoAddr = MethodType.methodType(int.class, MemorySegment.class, MemorySegment.class);
+
+        MemorySegment qi = LINKER.upcallStub(
+                lookup.findVirtual(SystemAudioLoopbackCapture.class, "handlerQueryInterface", threeAddr).bindTo(this),
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS), handlerArena);
+        MemorySegment addRef = LINKER.upcallStub(
+                lookup.findVirtual(SystemAudioLoopbackCapture.class, "handlerAddRef", oneAddr).bindTo(this),
+                FunctionDescriptor.of(JAVA_INT, ADDRESS), handlerArena);
+        MemorySegment release = LINKER.upcallStub(
+                lookup.findVirtual(SystemAudioLoopbackCapture.class, "handlerRelease", oneAddr).bindTo(this),
+                FunctionDescriptor.of(JAVA_INT, ADDRESS), handlerArena);
+        MemorySegment completed = LINKER.upcallStub(
+                lookup.findVirtual(SystemAudioLoopbackCapture.class, "handlerActivateCompleted", twoAddr).bindTo(this),
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), handlerArena);
+
+        MemorySegment vtable = handlerArena.allocate(ADDRESS, 4);
+        vtable.setAtIndex(ADDRESS, 0, qi);
+        vtable.setAtIndex(ADDRESS, 1, addRef);
+        vtable.setAtIndex(ADDRESS, 2, release);
+        vtable.setAtIndex(ADDRESS, 3, completed);
+
+        handlerObject = handlerArena.allocate(ADDRESS);
+        handlerObject.set(ADDRESS, 0, vtable);
+    }
+
+    // Upcall targets (called by COM on its own threads; must never throw).
+    private int handlerQueryInterface(MemorySegment thisPtr, MemorySegment riid, MemorySegment ppvObject) {
+        MemorySegment ppv = ppvObject.reinterpret(ADDRESS.byteSize());
+        String iid = guidString(riid);
+        if (IID_IUNKNOWN.equals(iid) || IID_COMPLETION.equals(iid) || IID_IAGILEOBJECT.equals(iid)) {
+            ppv.set(ADDRESS, 0, thisPtr);
+            handlerRefCount.incrementAndGet();
             return S_OK;
-        };
+        }
+        ppv.set(ADDRESS, 0, MemorySegment.NULL);
+        return E_NOINTERFACE;
+    }
 
-        handlerVtable = new Memory(4L * PS);
-        handlerVtable.setPointer(0L * PS, CallbackReference.getFunctionPointer(qiCb));
-        handlerVtable.setPointer(1L * PS, CallbackReference.getFunctionPointer(addRefCb));
-        handlerVtable.setPointer(2L * PS, CallbackReference.getFunctionPointer(releaseCb));
-        handlerVtable.setPointer(3L * PS, CallbackReference.getFunctionPointer(activateCompletedCb));
+    private int handlerAddRef(MemorySegment thisPtr) {
+        return handlerRefCount.incrementAndGet();
+    }
 
-        handlerObject = new Memory(PS);
-        handlerObject.setPointer(0, handlerVtable);
+    private int handlerRelease(MemorySegment thisPtr) {
+        return handlerRefCount.decrementAndGet();
+    }
+
+    private int handlerActivateCompleted(MemorySegment thisPtr, MemorySegment activateOperation) {
+        this.asyncOperation = activateOperation;
+        activationLatch.countDown();
+        return S_OK;
     }
 
     // ── Client initialization ────────────────────────────────────────────────
@@ -352,108 +409,111 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
     private boolean captureFloat = false;   // true if we negotiated 32-bit float instead of PCM16
     private int captureChannels = 2;
 
-    private void initializeClient() throws Exception {
+    private void initializeClient(Arena arena) throws Throwable {
         // Try 48 kHz stereo 16-bit PCM first; fall back to 32-bit float if rejected.
-        int hr = tryInitialize(WAVE_FORMAT_PCM, 16);
+        int hr = tryInitialize(arena, WAVE_FORMAT_PCM, 16);
         if (hr == AUDCLNT_E_UNSUPPORTED_FORMAT) {
             log.info("[ScreenAudio] PCM16 rejected, retrying with 32-bit float");
             captureFloat = true;
-            hr = tryInitialize(WAVE_FORMAT_IEEE_FLOAT, 32);
+            hr = tryInitialize(arena, WAVE_FORMAT_IEEE_FLOAT, 32);
         }
         if (hr != S_OK) {
             throw new IllegalStateException("IAudioClient::Initialize failed: " + hrHex(hr));
         }
 
-        eventHandle = Kernel32.INSTANCE.CreateEvent(null, false, false, null);
-        if (eventHandle == null) {
+        MemorySegment ev = (MemorySegment) Win32.CREATE_EVENT_W.invokeExact(
+                MemorySegment.NULL, 0, 0, MemorySegment.NULL);
+        if (ev.equals(MemorySegment.NULL)) {
             throw new IllegalStateException("CreateEvent failed");
         }
-        int shr = comInvoke(audioClient, IAUDIOCLIENT_SETEVENTHANDLE, eventHandle);
+        eventHandle = ev;
+        int shr = (int) Com.PTR.invokeExact(vfn(audioClient, IAUDIOCLIENT_SETEVENTHANDLE), audioClient, ev);
         if (shr != S_OK) throw new IllegalStateException("SetEventHandle failed: " + hrHex(shr));
 
-        Guid.GUID.ByReference captureRiid = new Guid.GUID.ByReference(IID_IAUDIOCAPTURECLIENT);
-        captureRiid.write();
-        PointerByReference svc = new PointerByReference();
-        int chr = comInvoke(audioClient, IAUDIOCLIENT_GETSERVICE, captureRiid.getPointer(), svc);
+        MemorySegment svc = arena.allocate(ADDRESS);
+        int chr = (int) Com.PTR_PTR.invokeExact(vfn(audioClient, IAUDIOCLIENT_GETSERVICE), audioClient,
+                guid(arena, IID_IAUDIOCAPTURECLIENT), svc);
         if (chr != S_OK) throw new IllegalStateException("GetService(IAudioCaptureClient) failed: " + hrHex(chr));
-        captureClient = svc.getValue();
+        captureClient = svc.get(ADDRESS, 0);
 
-        int strt = comInvoke(audioClient, IAUDIOCLIENT_START);
+        int strt = (int) Com.NO_ARGS.invokeExact(vfn(audioClient, IAUDIOCLIENT_START), audioClient);
         if (strt != S_OK) throw new IllegalStateException("IAudioClient::Start failed: " + hrHex(strt));
     }
 
-    private int tryInitialize(int formatTag, int bits) {
+    private int tryInitialize(Arena arena, int formatTag, int bits) throws Throwable {
         captureChannels = 2;
         int blockAlign = captureChannels * bits / 8;
 
         // WAVEFORMATEX (18 bytes)
-        Memory fmt = new Memory(18);
-        fmt.clear();
-        fmt.setShort(0, (short) formatTag);                                  // wFormatTag
-        fmt.setShort(2, (short) captureChannels);                           // nChannels
-        fmt.setInt(4, OUT_SAMPLE_RATE);                                     // nSamplesPerSec
-        fmt.setInt(8, OUT_SAMPLE_RATE * blockAlign);                        // nAvgBytesPerSec
-        fmt.setShort(12, (short) blockAlign);                              // nBlockAlign
-        fmt.setShort(14, (short) bits);                                    // wBitsPerSample
-        fmt.setShort(16, (short) 0);                                       // cbSize
+        MemorySegment fmt = arena.allocate(18, 4);
+        fmt.set(JAVA_SHORT, 0, (short) formatTag);                        // wFormatTag
+        fmt.set(JAVA_SHORT, 2, (short) captureChannels);                  // nChannels
+        fmt.set(JAVA_INT, 4, OUT_SAMPLE_RATE);                            // nSamplesPerSec
+        fmt.set(JAVA_INT, 8, OUT_SAMPLE_RATE * blockAlign);               // nAvgBytesPerSec
+        fmt.set(JAVA_SHORT, 12, (short) blockAlign);                      // nBlockAlign
+        fmt.set(JAVA_SHORT, 14, (short) bits);                            // wBitsPerSample
+        fmt.set(JAVA_SHORT, 16, (short) 0);                               // cbSize
 
         int flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
         // Shared, event-driven: pass 0 for both buffer duration and periodicity.
-        return comInvoke(audioClient, IAUDIOCLIENT_INITIALIZE,
-                AUDCLNT_SHAREMODE_SHARED, flags, 0L, 0L, fmt, Pointer.NULL);
+        return (int) Com.INITIALIZE.invokeExact(vfn(audioClient, IAUDIOCLIENT_INITIALIZE), audioClient,
+                AUDCLNT_SHAREMODE_SHARED, flags, 0L, 0L, fmt, MemorySegment.NULL);
     }
 
     // ── Capture loop ─────────────────────────────────────────────────────────
 
-    private void captureLoop() {
-        final IntByReference packet = new IntByReference();
+    private void captureLoop(Arena arena) throws Throwable {
+        // Out-parameters and method addresses, resolved once.
+        final MemorySegment packet = arena.allocate(JAVA_INT);
+        final MemorySegment ppData = arena.allocate(ADDRESS);
+        final MemorySegment numFrames = arena.allocate(JAVA_INT);
+        final MemorySegment dwFlags = arena.allocate(JAVA_INT);
+        final MemorySegment client = captureClient;
+        final MemorySegment getNextPacketSize = vfn(client, ICAPTURECLIENT_GETNEXTPACKETSIZE);
+        final MemorySegment getBuffer = vfn(client, ICAPTURECLIENT_GETBUFFER);
+        final MemorySegment releaseBuffer = vfn(client, ICAPTURECLIENT_RELEASEBUFFER);
+        final MemorySegment event = eventHandle;
         final int blockAlign = captureChannels * (captureFloat ? 4 : 2);
 
         while (running.get()) {
-            int wr = Kernel32.INSTANCE.WaitForSingleObject(eventHandle, 2000);
+            int wr = (int) Win32.WAIT_FOR_SINGLE_OBJECT.invokeExact(event, 2000);
             if (wr != WAIT_OBJECT_0) continue;        // timeout — re-check running flag
             if (!running.get()) break;
 
-            if (comInvoke(captureClient, ICAPTURECLIENT_GETNEXTPACKETSIZE, packet) != S_OK) continue;
+            if ((int) Com.PTR.invokeExact(getNextPacketSize, client, packet) != S_OK) continue;
 
-            while (packet.getValue() > 0 && running.get()) {
-                PointerByReference ppData = new PointerByReference();
-                IntByReference numFrames = new IntByReference();
-                IntByReference dwFlags = new IntByReference();
-
-                int hr = comInvoke(captureClient, ICAPTURECLIENT_GETBUFFER,
-                        ppData, numFrames, dwFlags, Pointer.NULL, Pointer.NULL);
+            while (packet.get(JAVA_INT, 0) > 0 && running.get()) {
+                int hr = (int) Com.GET_BUFFER.invokeExact(getBuffer, client,
+                        ppData, numFrames, dwFlags, MemorySegment.NULL, MemorySegment.NULL);
                 if (hr != S_OK) break;
 
-                int frames = numFrames.getValue();
-                boolean silent = (dwFlags.getValue() & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
-                Pointer data = ppData.getValue();
+                int frames = numFrames.get(JAVA_INT, 0);
+                boolean silent = (dwFlags.get(JAVA_INT, 0) & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+                MemorySegment data = ppData.get(ADDRESS, 0);
 
                 if (frames > 0) {
-                    if (silent || data == null) emitSilence(frames);
-                    else processBuffer(data, frames, blockAlign);
+                    if (silent || data.equals(MemorySegment.NULL)) emitSilence(frames);
+                    else processBuffer(data.reinterpret((long) frames * blockAlign), frames, blockAlign);
                 }
 
-                comInvoke(captureClient, ICAPTURECLIENT_RELEASEBUFFER, frames);
-                if (comInvoke(captureClient, ICAPTURECLIENT_GETNEXTPACKETSIZE, packet) != S_OK) break;
+                int ignored = (int) Com.INT.invokeExact(releaseBuffer, client, frames);
+                if ((int) Com.PTR.invokeExact(getNextPacketSize, client, packet) != S_OK) break;
             }
         }
     }
 
     /** Downmix interleaved stereo (PCM16 or float32) to mono and emit in 480-sample frames. */
-    private void processBuffer(Pointer data, int frames, int blockAlign) {
-        byte[] raw = data.getByteArray(0, frames * blockAlign);
+    private void processBuffer(MemorySegment data, int frames, int blockAlign) {
         for (int i = 0; i < frames; i++) {
-            int base = i * blockAlign;
+            long base = (long) i * blockAlign;
             int mono;
             if (captureFloat) {
-                float l = Float.intBitsToFloat(le32(raw, base));
-                float r = captureChannels > 1 ? Float.intBitsToFloat(le32(raw, base + 4)) : l;
+                float l = data.get(ValueLayout.JAVA_FLOAT_UNALIGNED, base);
+                float r = captureChannels > 1 ? data.get(ValueLayout.JAVA_FLOAT_UNALIGNED, base + 4) : l;
                 mono = clamp16(Math.round((l + r) * 0.5f * 32767f));
             } else {
-                int l = (short) ((raw[base] & 0xFF) | (raw[base + 1] << 8));
-                int r = captureChannels > 1
-                        ? (short) ((raw[base + 2] & 0xFF) | (raw[base + 3] << 8)) : l;
+                int l = data.get(ValueLayout.JAVA_SHORT_UNALIGNED, base);
+                int r = captureChannels > 1 ? data.get(ValueLayout.JAVA_SHORT_UNALIGNED, base + 2) : l;
                 mono = clamp16((l + r) >> 1);
             }
             pushMono((short) mono);
@@ -467,10 +527,10 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
     private void pushMono(short sample) {
         monoAccum[monoCount++] = sample;
         if (monoCount == OUT_FRAME_SAMPLES) {
-            byte[] out = new byte[OUT_FRAME_BYTES];
+            byte[] out = outFrame;
             for (int i = 0; i < OUT_FRAME_SAMPLES; i++) {
-                out[i * 2] = (byte) (monoAccum[i] & 0xFF);
-                out[i * 2 + 1] = (byte) ((monoAccum[i] >> 8) & 0xFF);
+                out[i * 2] = (byte) monoAccum[i];
+                out[i * 2 + 1] = (byte) (monoAccum[i] >> 8);
             }
             monoCount = 0;
             Consumer<byte[]> cb = frameCallback;
@@ -485,38 +545,57 @@ public class SystemAudioLoopbackCapture implements AudioLoopbackCapture {
     // ── Cleanup ──────────────────────────────────────────────────────────────
 
     private void cleanupNative() {
-        if (audioClient != null) {
-            try { comInvoke(audioClient, IAUDIOCLIENT_STOP); } catch (Throwable ignored) {}
+        if (!audioClient.equals(MemorySegment.NULL)) {
+            try { int ignored = (int) Com.NO_ARGS.invokeExact(vfn(audioClient, IAUDIOCLIENT_STOP), audioClient); } catch (Throwable ignored) {}
         }
-        if (captureClient != null) {
-            try { comInvoke(captureClient, IUNKNOWN_RELEASE); } catch (Throwable ignored) {}
-            captureClient = null;
+        if (!captureClient.equals(MemorySegment.NULL)) {
+            try { int ignored = (int) Com.NO_ARGS.invokeExact(vfn(captureClient, IUNKNOWN_RELEASE), captureClient); } catch (Throwable ignored) {}
+            captureClient = MemorySegment.NULL;
         }
-        if (audioClient != null) {
-            try { comInvoke(audioClient, IUNKNOWN_RELEASE); } catch (Throwable ignored) {}
-            audioClient = null;
+        if (!audioClient.equals(MemorySegment.NULL)) {
+            try { int ignored = (int) Com.NO_ARGS.invokeExact(vfn(audioClient, IUNKNOWN_RELEASE), audioClient); } catch (Throwable ignored) {}
+            audioClient = MemorySegment.NULL;
         }
-        if (eventHandle != null) {
-            try { Kernel32.INSTANCE.CloseHandle(eventHandle); } catch (Throwable ignored) {}
-            eventHandle = null;
+        MemorySegment ev = eventHandle;
+        if (!ev.equals(MemorySegment.NULL)) {
+            eventHandle = MemorySegment.NULL;
+            try { int ignored = (int) Win32.CLOSE_HANDLE.invokeExact(ev); } catch (Throwable ignored) {}
         }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    /** Raw COM vtable dispatch: invoke method {@code index} on {@code iface} with {@code this} prepended. */
-    private static int comInvoke(Pointer iface, int index, Object... args) {
-        Pointer vtbl = iface.getPointer(0);
-        Pointer fn = vtbl.getPointer((long) index * PS);
-        Object[] full = new Object[args.length + 1];
-        full[0] = iface;
-        System.arraycopy(args, 0, full, 1, args.length);
-        // ALT_CONVENTION = stdcall on x86; a no-op on x64 (single convention).
-        return Function.getFunction(fn, Function.ALT_CONVENTION).invokeInt(full);
+    /** Address of vtable slot {@code index} of COM object {@code iface}. */
+    private static MemorySegment vfn(MemorySegment iface, int index) {
+        MemorySegment vtbl = iface.reinterpret(ADDRESS.byteSize()).get(ADDRESS, 0);
+        return vtbl.reinterpret((index + 1) * ADDRESS.byteSize()).getAtIndex(ADDRESS, index);
     }
 
-    private static int le32(byte[] b, int o) {
-        return (b[o] & 0xFF) | ((b[o + 1] & 0xFF) << 8) | ((b[o + 2] & 0xFF) << 16) | ((b[o + 3] & 0xFF) << 24);
+    /** A Win32 GUID (Data1 LE, Data2 LE, Data3 LE, Data4 bytes) for the given "XXXXXXXX-XXXX-…" string. */
+    private static MemorySegment guid(Arena arena, String s) {
+        UUID u = UUID.fromString(s);
+        long msb = u.getMostSignificantBits(), lsb = u.getLeastSignificantBits();
+        MemorySegment g = arena.allocate(16, 4);
+        g.set(JAVA_INT, 0, (int) (msb >>> 32));
+        g.set(JAVA_SHORT, 4, (short) (msb >>> 16));
+        g.set(JAVA_SHORT, 6, (short) msb);
+        for (int i = 0; i < 8; i++) g.set(ValueLayout.JAVA_BYTE, 8 + i, (byte) (lsb >>> (56 - 8 * i)));
+        return g;
+    }
+
+    /** Reads a native GUID back as an upper-case "XXXXXXXX-XXXX-…" string (same form as the IID constants). */
+    private static String guidString(MemorySegment riid) {
+        MemorySegment g = riid.reinterpret(16);
+        long msb = ((long) g.get(JAVA_INT, 0) << 32)
+                | ((g.get(JAVA_SHORT, 4) & 0xFFFFL) << 16)
+                | (g.get(JAVA_SHORT, 6) & 0xFFFFL);
+        long lsb = 0;
+        for (int i = 0; i < 8; i++) lsb = (lsb << 8) | (g.get(ValueLayout.JAVA_BYTE, 8 + i) & 0xFFL);
+        return new UUID(msb, lsb).toString().toUpperCase();
+    }
+
+    private static MemorySegment wideString(Arena arena, String s) {
+        return arena.allocateFrom(s, java.nio.charset.StandardCharsets.UTF_16LE);
     }
 
     private static int clamp16(int v) {

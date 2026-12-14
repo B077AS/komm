@@ -53,7 +53,7 @@ import java.util.UUID;
 public class SoundboardPopup extends Popup {
 
     // Fully qualified to avoid clashing with the javafx.application.Platform import.
-    private static final boolean IS_LINUX = com.sun.jna.Platform.isLinux();
+    private static final boolean IS_LINUX = komm.utils.OS.isLinux();
 
     private static final int SLOT_COUNT = 20;
     private static final int COLS = 4;

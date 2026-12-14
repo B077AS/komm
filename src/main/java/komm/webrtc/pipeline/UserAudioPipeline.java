@@ -63,6 +63,7 @@ public class UserAudioPipeline implements AutoCloseable {
     // testing your mic still works even while muted/deafened in a real channel (Discord
     // does the same: it forces you into mute+deafen for the test but you still hear yourself).
     private final CustomAudioSource micTestAudioSource;
+    private volatile boolean micTestFeed = false;
 
     // ── Soundboard (local playback only; fully decoupled from the mic/voice path) ──
     private final SoundboardMixer soundboardMixer = new SoundboardMixer();
@@ -172,10 +173,19 @@ public class UserAudioPipeline implements AutoCloseable {
     // ── Processing loop ───────────────────────────────────────────────────────
 
     private void pipelineLoop() {
+        // Every buffer of the loop is allocated once here: the steady state (50 frames/s for as
+        // long as the user is in voice, muted or not) allocates nothing, so it causes no GC.
         short[] aecOut = new short[FRAME_SAMPLES];
         short[] nsOut  = new short[FRAME_SAMPLES];
         short[] agcOut = new short[FRAME_SAMPLES];
         short[] detOut = new short[FRAME_SAMPLES];
+        float[] agcFloat = new float[FRAME_SAMPLES];
+        float[] detFloat = new float[FRAME_SAMPLES];
+        short[] fadeBuf  = new short[FRAME_SAMPLES];
+        final short[] silence = new short[FRAME_SAMPLES]; // never written
+        // Storage for the pre-roll snapshots, recycled as the window slides.
+        Deque<short[]> spareSnapshots = new ArrayDeque<>(PRE_ROLL_FRAMES + 1);
+        for (int i = 0; i <= PRE_ROLL_FRAMES; i++) spareSnapshots.add(new short[FRAME_SAMPLES]);
 
         // Pre-allocate push buffers (two 10 ms halves of the 20 ms frame)
         byte[] pushBuf0 = new byte[PUSH_BYTES];
@@ -186,8 +196,9 @@ public class UserAudioPipeline implements AutoCloseable {
         boolean prevSpeech = false;
 
         while (pipelineRunning.get()) {
+            short[] captured = null;
             try {
-                short[] captured = captureQueue.poll(50, TimeUnit.MILLISECONDS);
+                captured = captureQueue.poll(50, TimeUnit.MILLISECONDS);
                 if (captured == null) continue;
 
                 preProcessRms = AudioConverter.rms(captured);
@@ -195,7 +206,7 @@ public class UserAudioPipeline implements AutoCloseable {
                 // 1. AEC — echo cancellation (capture-side; render reference not available here)
                 aec.processCapture(captured, aecOut);
 
-                // 2. NS — RNNoise (primary) or WebRTC NS (fallback), async inference thread
+                // 2. NS — RNNoise (primary) or WebRTC NS (fallback), one frame of delay
                 ns.processFrame(aecOut, nsOut);
 
                 // 3. AGC — adaptive digital gain control
@@ -205,16 +216,18 @@ public class UserAudioPipeline implements AutoCloseable {
 
                 // Snapshot agcOut before the gate may modify it in-place,
                 // so the pre-roll buffer always holds clean unmodified frames.
-                short[] agcSnapshot = agcOut.clone();
+                short[] agcSnapshot = spareSnapshots.pollFirst();
+                if (agcSnapshot == null) agcSnapshot = new short[FRAME_SAMPLES];
+                System.arraycopy(agcOut, 0, agcSnapshot, 0, FRAME_SAMPLES);
 
                 // 4. VAD — decide whether to transmit or send silence
-                float[] agcFloat = AudioConverter.shortToFloat(agcOut);
+                AudioConverter.shortToFloat(agcOut, agcFloat);
                 // The WebRTC detector analyses the pre-NS signal (RNNoise output confuses it):
                 // AEC output → its own side-chain AGC, which normalises a quiet mic to a level
                 // the detector handles. The side-chain is never sent anywhere.
                 detectorAgc.processFrame(aecOut, detOut);
-                boolean speech = vad.processFrame(agcFloat, AudioConverter.shortToFloat(detOut),
-                        preProcessRms);
+                AudioConverter.shortToFloat(detOut, detFloat);
+                boolean speech = vad.processFrame(agcFloat, detFloat, preProcessRms);
                 vadProbability = vad.getSpeechProbability();
                 vadActive      = speech;
 
@@ -241,22 +254,17 @@ public class UserAudioPipeline implements AutoCloseable {
                                 short[] toFlush = buffered;
                                 if (firstPre) {
                                     // Fade-in only the very first pre-roll frame (silence→audio).
-                                    toFlush = toFlush.clone();
+                                    System.arraycopy(buffered, 0, fadeBuf, 0, FRAME_SAMPLES);
+                                    toFlush = fadeBuf;
                                     for (int i = 0; i < FADE_SAMPLES; i++)
                                         toFlush[i] = (short)(toFlush[i] * (float) i / FADE_SAMPLES);
                                     firstPre = false;
                                 }
-                                byte[] preBytes = AudioConverter.shortToBytes(toFlush);
-                                System.arraycopy(preBytes, 0,         pushBuf0, 0, PUSH_BYTES);
-                                System.arraycopy(preBytes, PUSH_BYTES, pushBuf1, 0, PUSH_BYTES);
-                                customAudioSource.pushAudio(pushBuf0, 16, 48_000, 1, PUSH_SAMPLES);
-                                customAudioSource.pushAudio(pushBuf1, 16, 48_000, 1, PUSH_SAMPLES);
-                                // Mic-test track needs the same pre-roll flush — without it, the
+                                // The mic-test track gets the same pre-roll flush — without it, the
                                 // gate-open transition below arrives as an abrupt full-amplitude
                                 // frame straight out of silence, heard as a pop (the real channel
                                 // track doesn't click because it always got this flush).
-                                micTestAudioSource.pushAudio(pushBuf0, 16, 48_000, 1, PUSH_SAMPLES);
-                                micTestAudioSource.pushAudio(pushBuf1, 16, 48_000, 1, PUSH_SAMPLES);
+                                pushFrame(toFlush, pushBuf0, pushBuf1);
                             }
                             // Current frame follows at full amplitude — pre-roll covers the onset.
                         }
@@ -266,23 +274,16 @@ public class UserAudioPipeline implements AutoCloseable {
                     for (int i = FRAME_SAMPLES - FADE_SAMPLES; i < FRAME_SAMPLES; i++)
                         toSend[i] = (short)(toSend[i] * (float)(FRAME_SAMPLES - i) / FADE_SAMPLES);
                 } else {
-                    toSend = new short[FRAME_SAMPLES];
+                    toSend = silence;
                 }
                 prevSpeech = speech;
 
                 // Push current frame to WebRTC as two 10 ms chunks
-                byte[] bytes = AudioConverter.shortToBytes(toSend);
-                System.arraycopy(bytes, 0,         pushBuf0, 0, PUSH_BYTES);
-                System.arraycopy(bytes, PUSH_BYTES, pushBuf1, 0, PUSH_BYTES);
-
-                customAudioSource.pushAudio(pushBuf0, 16, 48_000, 1, PUSH_SAMPLES);
-                customAudioSource.pushAudio(pushBuf1, 16, 48_000, 1, PUSH_SAMPLES);
-                micTestAudioSource.pushAudio(pushBuf0, 16, 48_000, 1, PUSH_SAMPLES);
-                micTestAudioSource.pushAudio(pushBuf1, 16, 48_000, 1, PUSH_SAMPLES);
+                pushFrame(toSend, pushBuf0, pushBuf1);
 
                 // Slide the pre-roll window forward AFTER pushing so the buffer
                 // only ever contains past frames, never the one just sent.
-                if (preRollBuffer.size() >= PRE_ROLL_FRAMES) preRollBuffer.pollFirst();
+                if (preRollBuffer.size() >= PRE_ROLL_FRAMES) spareSnapshots.addLast(preRollBuffer.pollFirst());
                 preRollBuffer.addLast(agcSnapshot);
 
             } catch (InterruptedException e) {
@@ -290,11 +291,32 @@ public class UserAudioPipeline implements AutoCloseable {
                 break;
             } catch (Exception e) {
                 log.error("[AudioPipeline] Processing error: {}", e.getMessage(), e);
+            } finally {
+                mic.recycle(captured);
             }
         }
 
         log.info("[AudioPipeline] Processing thread stopped");
     }
+
+    /**
+     * Sends one 20 ms frame as two 10 ms chunks to the voice track, and to the mic-test track
+     * while the settings loopback exists (without it nothing consumes that track, and each push
+     * is a JNI call that copies the chunk).
+     */
+    private void pushFrame(short[] frame, byte[] buf0, byte[] buf1) {
+        AudioConverter.shortToBytes(frame, 0, PUSH_SAMPLES, buf0);
+        AudioConverter.shortToBytes(frame, PUSH_SAMPLES, PUSH_SAMPLES, buf1);
+        customAudioSource.pushAudio(buf0, 16, 48_000, 1, PUSH_SAMPLES);
+        customAudioSource.pushAudio(buf1, 16, 48_000, 1, PUSH_SAMPLES);
+        if (micTestFeed) {
+            micTestAudioSource.pushAudio(buf0, 16, 48_000, 1, PUSH_SAMPLES);
+            micTestAudioSource.pushAudio(buf1, 16, 48_000, 1, PUSH_SAMPLES);
+        }
+    }
+
+    /** Feeds the mic-test track; WebrtcRoomClient turns this on for the life of the settings loopback. */
+    public void setMicTestFeed(boolean on) { micTestFeed = on; }
 
     // ── Hot-swap config ───────────────────────────────────────────────────────
 

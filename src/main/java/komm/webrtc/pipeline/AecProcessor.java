@@ -25,6 +25,11 @@ public class AecProcessor implements AutoCloseable {
     private static final int NUM_CHANNELS = 1;
     /** 10 ms @ 48 kHz × 1 channel × 2 bytes/sample */
     private static final int HALF_BYTES   = 480 * 2;
+    private static final int HALF_SAMPLES = 480;
+
+    // Reused 10 ms buffers for processCapture (pipeline thread only).
+    private final byte[] capIn  = new byte[HALF_BYTES];
+    private final byte[] capOut = new byte[HALF_BYTES];
 
     private AudioProcessing apm;
     private final AudioProcessingStreamConfig streamCfg =
@@ -63,22 +68,13 @@ public class AecProcessor implements AutoCloseable {
             return;
         }
         try {
-            byte[] bytes  = AudioConverter.shortToBytes(input);
-            byte[] result = new byte[bytes.length];
-
-            byte[] half0 = new byte[HALF_BYTES], half1 = new byte[HALF_BYTES];
-            byte[] out0  = new byte[HALF_BYTES], out1  = new byte[HALF_BYTES];
-            System.arraycopy(bytes, 0,          half0, 0, HALF_BYTES);
-            System.arraycopy(bytes, HALF_BYTES, half1, 0, HALF_BYTES);
-
-            apm.processStream(half0, streamCfg, streamCfg, out0);
-            apm.processStream(half1, streamCfg, streamCfg, out1);
-
-            System.arraycopy(out0, 0, result, 0,          HALF_BYTES);
-            System.arraycopy(out1, 0, result, HALF_BYTES, HALF_BYTES);
-
-            short[] s = AudioConverter.bytesToShort(result);
-            System.arraycopy(s, 0, output, 0, s.length);
+            // Two 10 ms sub-frames through reused buffers (called only from the pipeline thread).
+            AudioConverter.shortToBytes(input, 0, HALF_SAMPLES, capIn);
+            apm.processStream(capIn, streamCfg, streamCfg, capOut);
+            AudioConverter.bytesToShort(capOut, output, 0);
+            AudioConverter.shortToBytes(input, HALF_SAMPLES, HALF_SAMPLES, capIn);
+            apm.processStream(capIn, streamCfg, streamCfg, capOut);
+            AudioConverter.bytesToShort(capOut, output, HALF_SAMPLES);
         } catch (Exception e) {
             log.warn("[AEC] processCapture error: {}", e.getMessage());
             System.arraycopy(input, 0, output, 0, input.length);
