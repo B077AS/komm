@@ -9,6 +9,7 @@ import org.kordamp.ikonli.materialdesign2.MaterialDesignU;
 import atlantafx.base.theme.Styles;
 import io.github.b077as.emojifx.Emoji;
 import io.github.b077as.emojifx.util.TextUtils;
+import javafx.event.EventHandler;
 import javafx.application.Platform;
 import javafx.beans.property.*;
 import javafx.css.PseudoClass;
@@ -148,6 +149,7 @@ public class EmojiTextArea extends HBox {
     private final boolean showPickerButton;
 
     private CaretBlinker blinkAnim;
+    private Node focusGroup = this;
 
     private Runnable onLayoutReady;
 
@@ -253,6 +255,12 @@ public class EmojiTextArea extends HBox {
 
         // Not a PauseTransition loop: a playing animation keeps JavaFX pulsing every frame.
         blinkAnim = new CaretBlinker(caretRect, 530, 470);
+
+        EventHandler<MouseEvent> outsidePress = this::releaseFocusOnOutsidePress;
+        sceneProperty().addListener((obs, old, now) -> {
+            if (old != null) old.removeEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+            if (now != null) now.addEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+        });
 
         layerStack.focusedProperty().addListener((obs, was, now) -> {
             pseudoClassStateChanged(FOCUSED_PC, now);
@@ -1437,6 +1445,24 @@ public class EmojiTextArea extends HBox {
 
     public BooleanProperty editableProperty() {
         return editableProp;
+    }
+
+    /**
+     * The composer this area belongs to (itself by default): presses on its buttons and bars keep the
+     * caret here. A press on its own empty padding counts as outside.
+     */
+    public void setFocusGroup(Node group) {
+        focusGroup = group;
+    }
+
+    /** JavaFX only moves focus to another focusable node, so give it up on any press outside ourselves. */
+    private void releaseFocusOnOutsidePress(MouseEvent e) {
+        if (!layerStack.isFocused() || !(e.getTarget() instanceof Node target)) return;
+        for (Node n = target; n != null; n = n.getParent()) {
+            if (n == this || (n == focusGroup && target != focusGroup)) return;
+        }
+        setCaretAndAnchor(caretPos, caretPos);   // drops the selection too
+        getScene().getRoot().requestFocus();
     }
 
     @Override

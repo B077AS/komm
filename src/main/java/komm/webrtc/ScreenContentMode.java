@@ -13,20 +13,16 @@ import java.util.Locale;
 public enum ScreenContentMode {
 
     /** Keeps the resolution and lowers the frame rate: text, code, documents. WebRTC's own choice for screens. */
-    CLARITY("Clarity", VideoContentHint.DEFAULT,
-            "Keeps text sharp. On a slow connection or CPU the frame rate drops."),
+    CLARITY("Clarity", VideoContentHint.DEFAULT),
     /** Keeps the frame rate and lowers the resolution: games, video, animation. */
-    MOTION("Motion", VideoContentHint.MOTION,
-            "Keeps games and video smooth. On a slow connection or CPU the picture gets less sharp.");
+    MOTION("Motion", VideoContentHint.MOTION);
 
     private final String displayName;
     private final VideoContentHint contentHint;
-    private final String description;
 
-    ScreenContentMode(String displayName, VideoContentHint contentHint, String description) {
+    ScreenContentMode(String displayName, VideoContentHint contentHint) {
         this.displayName = displayName;
         this.contentHint = contentHint;
-        this.description = description;
     }
 
     /** Parses a persisted value; unknown / missing values mean {@link #CLARITY}. */
