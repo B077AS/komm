@@ -469,7 +469,7 @@ public class HomePage extends StackPane {
 
         createBtn = new Button("Create", new FontIcon(Feather.PLUS));
         createBtn.setFocusTraversable(false);
-        createBtn.getStyleClass().addAll(Styles.ACCENT, Styles.BUTTON_OUTLINED, Styles.SMALL, "sidebar-action-btn");
+        createBtn.getStyleClass().addAll(Styles.ACCENT, Styles.SMALL);
         createBtn.setMaxWidth(Double.MAX_VALUE);
         createBtn.setOnAction(e -> {
             if (currentViewMode == ViewMode.SERVERS) App.showModal(new CreateServerModal());
@@ -478,7 +478,7 @@ public class HomePage extends StackPane {
 
         joinBtn = new Button("Join", new FontIcon(MaterialDesignA.ACCOUNT_MULTIPLE_PLUS));
         joinBtn.setFocusTraversable(false);
-        joinBtn.getStyleClass().addAll(Styles.BUTTON_OUTLINED, Styles.SMALL, "sidebar-action-btn");
+        joinBtn.getStyleClass().addAll(Styles.SMALL);
         joinBtn.setMaxWidth(Double.MAX_VALUE);
         joinBtn.setOnAction(e -> {
             if (currentViewMode == ViewMode.INSTALLATIONS) App.showModal(new komm.ui.modals.JoinInstallationModal());
@@ -619,7 +619,7 @@ public class HomePage extends StackPane {
         int shown = servers ? filteredServerCards.size() : filteredInstallationCards.size();
         int all = servers ? allServerCards.size() : allInstallationCards.size();
         String noun = servers ? "SERVERS" : "INSTALLATIONS";
-        countLabel.setText(shown == all ? noun + " · " + all : noun + " · " + shown + " OF " + all);
+        countLabel.setText(shown == all ? noun + "  |  " + all : noun + "  |  " + shown + " OF " + all);
     }
 
     // ─── Server connect (async, non-blocking) ────────────────────────────────

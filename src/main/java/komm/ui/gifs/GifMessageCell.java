@@ -21,6 +21,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.FileChooser;
+import komm.ui.utils.ZoomableImage;
 import komm.media.GifDecoder;
 import komm.media.GifView;
 import komm.media.ImageProbe;
@@ -323,7 +324,8 @@ public class GifMessageCell extends StackPane {
             if (ev.isPrimaryButtonDown() && menu.isShowing()) menu.hide();
         });
 
-        komm.App.getModalPane().show(viewer);
+        // no sharper decode for a GIF: it plays from its own frames
+        komm.App.getModalPane().show(ZoomableImage.wrap(viewer, gifBytes != null ? null : () -> MediaStore.fetchUrl(url)));
         viewer.requestFocus();
     }
 

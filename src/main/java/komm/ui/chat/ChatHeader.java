@@ -30,6 +30,8 @@ public class ChatHeader extends HBox {
     private Runnable onChatToggle;
     /** Opens message search; unset = no search button (see {@link #setOnSearch}). */
     private Runnable onSearch;
+    /** Search is per channel: no button until one is selected. */
+    private boolean hasChannel;
     private Mode mode = Mode.CHAT;
 
     // ── Children ──────────────────────────────────────────────────────────────
@@ -102,7 +104,7 @@ public class ChatHeader extends HBox {
                 leftPill.getChildren().clear();
             }
 
-            if (onSearch != null) {
+            if (onSearch != null && hasChannel) {
                 Button searchBtn = new Button(null, new FontIcon(Feather.SEARCH));
                 searchBtn.setFocusTraversable(false);
                 searchBtn.getStyleClass().addAll(Styles.BUTTON_ICON, Styles.FLAT, Styles.SMALL);
@@ -143,12 +145,14 @@ public class ChatHeader extends HBox {
     }
 
     public void setChannel(ChannelSummary channel) {
+        hasChannel = channel != null;
         if (channel == null) {
             titleLabel.setText("");
             channelIconNode = null;
             typeDivider = null;
             typeTag = null;
             leftPill.getChildren().clear();
+            setMode(mode, null);
             return;
         }
 
@@ -163,7 +167,7 @@ public class ChatHeader extends HBox {
         typeTag.setStyle("-fx-font-size: 9px; -fx-text-fill: -color-fg-subtle; -fx-padding: 2 0 0 0;");
 
         titleLabel.setText(channel.getChannelName());
-        rebuildChannelPill();
+        setMode(mode, null);
     }
 
     public void setStreamTitle(String title) {

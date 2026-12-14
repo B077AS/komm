@@ -277,7 +277,11 @@ public class ChatSection extends VBox {
             VBox.setVgrow(contentRow, Priority.ALWAYS);
             getChildren().addAll(chatHeader, contentRow);
 
-            chatHeader.setOnSearch(this::openSearchPalette);
+            chatHeader.setOnSearch(() -> {
+                // The button toggles; Ctrl+F only opens.
+                if (searchPalette != null && searchPalette.isOpen()) searchPalette.close();
+                else openSearchPalette();
+            });
             addEventFilter(KeyEvent.KEY_PRESSED, e -> {
                 if (e.getCode() == KeyCode.F && e.isShortcutDown() && !e.isShiftDown() && !e.isAltDown()) {
                     openSearchPalette();
@@ -443,6 +447,7 @@ public class ChatSection extends VBox {
             virtualList.clear();
             messageItemMap.clear();
             activeTextChannelId = null;
+            chatHeader.setChannel(null);
             messageInputBox.clearReply();
             attachmentBarSlot.clear();
             showWelcome();

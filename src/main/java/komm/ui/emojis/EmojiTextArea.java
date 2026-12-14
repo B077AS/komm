@@ -9,6 +9,7 @@ import org.kordamp.ikonli.materialdesign2.MaterialDesignU;
 import atlantafx.base.theme.Styles;
 import io.github.b077as.emojifx.Emoji;
 import io.github.b077as.emojifx.util.TextUtils;
+import javafx.event.EventHandler;
 import javafx.application.Platform;
 import javafx.beans.property.*;
 import javafx.css.PseudoClass;
@@ -87,7 +88,8 @@ public class EmojiTextArea extends HBox {
     private static final int MAX_LINES = 15;
     private static final double MIN_WIDTH = 80.0;
     private static final double H_PAD = 8.0;
-    private static final double V_PAD = 6.0;
+    private static final double PAD_TOP = 8.0;
+    private static final double PAD_BOTTOM = 8.0;
     private static final double SEL_VPAD = 4.0;
 
     private static final PseudoClass FOCUSED_PC = PseudoClass.getPseudoClass("focused");
@@ -148,6 +150,7 @@ public class EmojiTextArea extends HBox {
     private final boolean showPickerButton;
 
     private CaretBlinker blinkAnim;
+    private Node focusGroup = this;
 
     private Runnable onLayoutReady;
 
@@ -207,7 +210,7 @@ public class EmojiTextArea extends HBox {
         promptNode.setMouseTransparent(true);
         promptNode.textProperty().bind(promptProp);
 
-        textFlow.setPadding(new javafx.geometry.Insets(V_PAD, H_PAD, V_PAD, H_PAD));
+        textFlow.setPadding(new javafx.geometry.Insets(PAD_TOP, H_PAD, PAD_BOTTOM, H_PAD));
         textFlow.setMouseTransparent(true);
         textFlow.setLineSpacing(0);
 
@@ -253,6 +256,12 @@ public class EmojiTextArea extends HBox {
 
         // Not a PauseTransition loop: a playing animation keeps JavaFX pulsing every frame.
         blinkAnim = new CaretBlinker(caretRect, 530, 470);
+
+        EventHandler<MouseEvent> outsidePress = this::releaseFocusOnOutsidePress;
+        sceneProperty().addListener((obs, old, now) -> {
+            if (old != null) old.removeEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+            if (now != null) now.addEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+        });
 
         layerStack.focusedProperty().addListener((obs, was, now) -> {
             pseudoClassStateChanged(FOCUSED_PC, now);
@@ -946,7 +955,7 @@ public class EmojiTextArea extends HBox {
         double lineH = lineHeight();
         if (lineH <= 0) return;
 
-        double minH = lineH + SEL_VPAD + 2 * V_PAD;
+        double minH = lineH + PAD_TOP + PAD_BOTTOM;
         double fullH = Math.max(tfH, minH);
 
         layerStack.setPrefHeight(fullH);
@@ -954,10 +963,10 @@ public class EmojiTextArea extends HBox {
         selectionPane.setPrefHeight(fullH);
         selectionPane.setMinHeight(minH);
 
-        int lines = Math.max(1, (int) Math.round((tfH - 2 * V_PAD) / lineH));
+        int lines = Math.max(1, (int) Math.round((tfH - PAD_TOP - PAD_BOTTOM) / lineH));
         int clamped = Math.max(Math.min(lines, maxLines), minLines);
         boolean needsScroll = lines > maxLines;
-        double vpH = clamped * lineH + 2 * V_PAD;
+        double vpH = clamped * lineH + PAD_TOP + PAD_BOTTOM;
 
         scrollPane.setPrefHeight(vpH);
         scrollPane.setMinHeight(minH);
@@ -1026,7 +1035,7 @@ public class EmojiTextArea extends HBox {
 
         if (shape == null || shape.length == 0) {
             caretRect.setLayoutX(H_PAD - caretRect.getWidth() / 2.0);
-            caretRect.setLayoutY(V_PAD);
+            caretRect.setLayoutY(PAD_TOP);
             caretRect.setHeight(lineHeight());
             return;
         }
@@ -1041,7 +1050,7 @@ public class EmojiTextArea extends HBox {
             }
         }
         caretRect.setLayoutX(x + H_PAD - caretRect.getWidth() / 2.0);
-        caretRect.setLayoutY(yTop + V_PAD);
+        caretRect.setLayoutY(yTop + PAD_TOP);
         caretRect.setHeight(Math.max(yBot - yTop, lineHeight()));
     }
 
@@ -1084,7 +1093,7 @@ public class EmojiTextArea extends HBox {
         double y1 = ys.stream().mapToDouble(d -> d).min().orElse(0);
         double y2 = ys.stream().mapToDouble(d -> d).max().orElse(0);
         if (x2 <= x1 || y2 <= y1) return;
-        Rectangle r = new Rectangle(x1 + H_PAD, y1 + V_PAD - SEL_VPAD / 2.0,
+        Rectangle r = new Rectangle(x1 + H_PAD, y1 + PAD_TOP - SEL_VPAD / 2.0,
                 x2 - x1, Math.max(y2 - y1, lineHeight() + SEL_VPAD));
         r.setStyle("-fx-fill: -color-highlight");
         r.setMouseTransparent(true);
@@ -1106,7 +1115,7 @@ public class EmojiTextArea extends HBox {
         probe.setFont(getFont());
         promptNode.setManaged(false);
         promptNode.setLayoutX(H_PAD);
-        promptNode.setLayoutY(V_PAD + probe.getBaselineOffset());
+        promptNode.setLayoutY(PAD_TOP + probe.getBaselineOffset());
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1164,7 +1173,7 @@ public class EmojiTextArea extends HBox {
     // ─────────────────────────────────────────────────────────────────────────
 
     private int hitTest(double x, double y) {
-        var hit = textFlow.hitTest(new Point2D(x - H_PAD, y - V_PAD));
+        var hit = textFlow.hitTest(new Point2D(x - H_PAD, y - PAD_TOP));
         int tfIdx = hit.isLeading() ? hit.getCharIndex() : hit.getCharIndex() + 1;
         return snapToCluster(clamp(tfToRaw(tfIdx), 0, buf.length()));
     }
@@ -1257,8 +1266,8 @@ public class EmojiTextArea extends HBox {
 
             if (caretY < scrollTop) {
                 caretAtBottom = false;
-                scrollPane.setVvalue(Math.max(0, (caretY - V_PAD) / range));
-            } else if (caretBot > scrollBot - V_PAD) {
+                scrollPane.setVvalue(Math.max(0, (caretY - PAD_TOP) / range));
+            } else if (caretBot > scrollBot - PAD_BOTTOM) {
                 caretAtBottom = true;
                 scrollPane.setVvalue(1.0);
             } else {
@@ -1437,6 +1446,24 @@ public class EmojiTextArea extends HBox {
 
     public BooleanProperty editableProperty() {
         return editableProp;
+    }
+
+    /**
+     * The composer this area belongs to (itself by default): presses on its buttons and bars keep the
+     * caret here. A press on its own empty padding counts as outside.
+     */
+    public void setFocusGroup(Node group) {
+        focusGroup = group;
+    }
+
+    /** JavaFX only moves focus to another focusable node, so give it up on any press outside ourselves. */
+    private void releaseFocusOnOutsidePress(MouseEvent e) {
+        if (!layerStack.isFocused() || !(e.getTarget() instanceof Node target)) return;
+        for (Node n = target; n != null; n = n.getParent()) {
+            if (n == this || (n == focusGroup && target != focusGroup)) return;
+        }
+        setCaretAndAnchor(caretPos, caretPos);   // drops the selection too
+        getScene().getRoot().requestFocus();
     }
 
     @Override

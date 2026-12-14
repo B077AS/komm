@@ -24,7 +24,6 @@ public record AvatarDesign(AvatarSymbol symbol, Palette palette, Backdrop backdr
         TEAL("Teal", "#17767f", "#4cc79c"),
         SKY("Sky", "#2f548c", "#62a8e0"),
         INDIGO("Indigo", "#201c46", "#5548a6"),
-        LILAC("Lilac", "#b29eff", "#7c6bd0"),
         VIOLET("Violet", "#6a4fd8", "#c96aa8"),
         MAGENTA("Magenta", "#661c58", "#cc4f98"),
         ROSE("Rose", "#cc5f74", "#f1ad9c"),
@@ -93,7 +92,7 @@ public record AvatarDesign(AvatarSymbol symbol, Palette palette, Backdrop backdr
     /** Colour of the symbol. */
     @Getter
     public enum Tone {
-        WHITE("White", "#ffffff"), LILAC("Lilac", "#e5dfff"), INK("Ink", "#141318");
+        WHITE("White", "#ffffff"), INK("Ink", "#26222f");
 
         private final String label;
         private final String color;
@@ -110,15 +109,11 @@ public record AvatarDesign(AvatarSymbol symbol, Palette palette, Backdrop backdr
 
     /** What a new server starts with, and what the picker opens on. */
     public static AvatarDesign standard() {
-        return of(AvatarSymbol.KOMM, Palette.LILAC);
+        return of(AvatarSymbol.KOMM, Palette.VIOLET);
     }
 
     /** The plain letter avatar: first letter, white, on the solid colour that belongs to the name. */
     public static AvatarDesign letter(String name) {
         return new AvatarDesign(AvatarSymbol.MONOGRAM, Palette.solidFor(name), Backdrop.NONE, Tone.WHITE);
-    }
-
-    public String describe() {
-        return symbol.getLabel() + " · " + palette.getLabel();
     }
 }

@@ -5,7 +5,7 @@
 
 <p align="center">
   <b>The desktop client for <a href="https://kommvoice.com">Komm</a> - a free, self-hosted voice, video &amp; text chat platform.</b><br>
-  Voice &amp; video · HD screen sharing · Rich messaging · Soundboards · Global hotkeys · Windows &amp; Linux
+  Voice &amp; video | HD screen sharing | Rich messaging | Soundboards | Global hotkeys | Windows &amp; Linux
 </p>
 
 <p align="center">
@@ -111,8 +111,8 @@ This repo is the app everyone actually looks at: a native-feeling JavaFX desktop
       │ account, friends, DMs                 │ X.509 mutual auth (mTLS)
       ▼                                       ▼
 ┌──────────────────────────────────────────────┐
-│              komm-hub  ·  CA                 │  ← accounts, friends, DMs,
-│  accounts · directory · certificate signing  │    directory, website
+│              komm-hub  |  CA                 │  ← accounts, friends, DMs,
+│  accounts | directory | certificate signing  │    directory, website
 └──────────────────────────────────────────────┘
 ```
 
@@ -138,7 +138,7 @@ Voice and video run on a dedicated daemon thread (`webrtc-mta-thread`) using nat
 
 On Linux, screen sharing works natively on Wayland via webrtc-java's built-in PipeWire/xdg-desktop-portal support - no XWayland workarounds needed.
 
-**Screen-share encoding.** The peer-connection factory uses webrtc-java's hardware-first encoder factory: for each codec the GPU encoder goes first where the machine has one, with the software encoder of the same codec as automatic fallback. The share modal's *Encoder* row (`VideoCodecChoice`) picks the codec and with it GPU vs CPU - **Auto** (default: GPU H.264 when available, else CPU VP8), **H.264 · GPU** / **AV1 · GPU** (only listed where this machine encodes them in hardware), **VP9 · CPU**, **VP8 · CPU**. The choice is applied as the screen-share transceiver's codec preference and declared to LiveKit in the `AddTrackRequest`, and every choice works in an end-to-end encrypted call. Audio, VP8, VP9 and AV1 are encrypted with SFrame (RFC 9605); H.264, which SFrame as implemented by webrtc-java can't carry, has its own frame format that keeps only what WebRTC and the SFU must read (parameter sets and the start of the slice header) in the clear and encrypts the rest with the same keys (`H264FrameCrypto`). Encrypted AV1 and VP9 shares also send the RTP dependency descriptor, which is how the SFU finds their key frames. The *Optimize For* row picks what gives way on a slow link or CPU: **Clarity** keeps the resolution, **Motion** keeps the frame rate. The log shows the encoder actually in use (`[ScreenShare] Encoder in use: …`). Decoding stays in software by default - GPU-decoded frames are copied back to RAM, which measured slower at stream sizes (opt in with `-Dkomm.video.hardwareDecode=true`); `-Dkomm.video.hardware=false` turns hardware codecs off entirely.
+**Screen-share encoding.** The peer-connection factory uses webrtc-java's hardware-first encoder factory: for each codec the GPU encoder goes first where the machine has one, with the software encoder of the same codec as automatic fallback. The share modal's *Encoder* row (`VideoCodecChoice`) picks the codec and with it GPU vs CPU - **Auto** (default: GPU H.264 when available, else CPU VP8), **H.264 (GPU)** / **AV1 (GPU)** (only listed where this machine encodes them in hardware), **VP9 (CPU)**, **VP8 (CPU)**. The choice is applied as the screen-share transceiver's codec preference and declared to LiveKit in the `AddTrackRequest`, and every choice works in an end-to-end encrypted call. Audio, VP8, VP9 and AV1 are encrypted with SFrame (RFC 9605); H.264, which SFrame as implemented by webrtc-java can't carry, has its own frame format that keeps only what WebRTC and the SFU must read (parameter sets and the start of the slice header) in the clear and encrypts the rest with the same keys (`H264FrameCrypto`). Encrypted AV1 and VP9 shares also send the RTP dependency descriptor, which is how the SFU finds their key frames. The *Optimize For* row picks what gives way on a slow link or CPU: **Clarity** keeps the resolution, **Motion** keeps the frame rate. The log shows the encoder actually in use (`[ScreenShare] Encoder in use: …`). Decoding stays in software by default - GPU-decoded frames are copied back to RAM, which measured slower at stream sizes (opt in with `-Dkomm.video.hardwareDecode=true`); `-Dkomm.video.hardware=false` turns hardware codecs off entirely.
 
 **Only watched streams are received.** Everyone in a voice channel is auto-subscribed to every track, so the client tells the SFU (`UpdateTrackSettings{disabled}`) to stop forwarding every screen share you aren't watching and to resume (with a fresh key frame) when you open it - no download or decode cost for streams you don't look at. If a stream stutters on your connection, **Smoother playback** (in the stream's volume popup) buffers streams about 300 ms longer.
 
@@ -166,7 +166,7 @@ mic ─► capture ─► AEC3 ─► RNNoise / WebRTC-NS ─► AGC2 ─► Web
 | `webrtc/` | Voice/video room client, LiveKit signaling, screen share client, system-audio loopback capture |
 | `webrtc/pipeline/` | The mic DSP chain (AEC, NS, AGC, VAD), soundboard mixing/decoding, per-user voice receivers |
 | `ui/pages/` | Top-level pages: login, register, email verification, home (friends & DMs), server |
-| `ui/sections/`, `ui/chat/` | The server layout: channel list · chat · member list, plus the DM experience |
+| `ui/sections/`, `ui/chat/` | The server layout: channel list \| chat \| member list, plus the DM experience |
 | `ui/modals/` | Everything modal: user/server/channel/installation settings, invites, screen share picker, profiles |
 | `ui/code/`, `ui/emojis/`, `ui/gifs/` | Code blocks (RSyntaxTextArea tokenizers + RichTextFX), emoji rendering & pickers, GIF search |
 | `utils/` | App config, global hotkeys, audio device discovery, ping/packet-loss history, user settings |

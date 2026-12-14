@@ -1,8 +1,5 @@
 package komm.ui.modals.createchannel;
 
-import atlantafx.base.theme.Styles;
-import javafx.animation.PauseTransition;
-import javafx.application.Platform;
 import javafx.concurrent.Service;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
@@ -10,26 +7,20 @@ import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.TilePane;
 import javafx.scene.layout.VBox;
-import javafx.util.Duration;
 import komm.App;
 import komm.model.dto.request.ChannelUpdateRequest;
 import komm.model.dto.summary.ChannelSummary.ChannelType;
 import komm.ui.customnodes.CustomNotification;
 import komm.ui.emojis.EmojiFilterTextField;
-import komm.ui.utils.IkonSearcher;
 import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
@@ -37,30 +28,25 @@ import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignM;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignP;
 
-import java.util.List;
 import java.util.Objects;
 
 /**
- * "Details" tab: channel icon tile + name on one row, voice/text type, and the icon picker.
- * Name, type and icon live in the shared {@link ChannelSettingsContext} so the modal's sidebar
- * block can mirror them live.
+ * "Details" tab: channel icon button + name on one row, then the voice/text type. The icons themselves
+ * are in a {@link ChannelIconPicker} popover. Name, type and icon live in the shared
+ * {@link ChannelSettingsContext} so the modal's sidebar block can mirror them live.
  */
 public class DetailsChannelTab implements ChannelSettingsTab {
 
-    private static final int ICON_BTN_SIZE = 34;
-    private static final int GRID_SAMPLE_SIZE = 60;
-    private static final int MAX_ICONS = 144;
+    private static final double IDENTITY_HEIGHT = 40;
 
     private final ChannelSettingsContext ctx;
 
     private final TextField channelNameField;
-    private final TextField searchField = new TextField();
     private HBox voiceCard, textCard;
-    private TilePane iconGrid;
-    private Hyperlink resetLink;
 
     private boolean dirty = false;
-    private final VBox pane;
+    private final StackPane pane;
+    private final ChannelIconPicker iconPicker;
     private ChannelUpdateRequest pendingRequest;
 
     private final Service<Void> saveService = new Service<>() {
@@ -81,7 +67,8 @@ public class DetailsChannelTab implements ChannelSettingsTab {
     public DetailsChannelTab(ChannelSettingsContext ctx) {
         this.ctx = ctx;
         this.channelNameField = EmojiFilterTextField.maxLength(100);
-        this.pane = buildPane();
+        this.iconPicker = new ChannelIconPicker(ctx);
+        this.pane = new StackPane(buildPane(), iconPicker);
 
         if (ctx.isEditMode()) {
             ctx.draftNameProperty().addListener((o, a, b) -> updateDirtyState());
@@ -100,8 +87,6 @@ public class DetailsChannelTab implements ChannelSettingsTab {
             });
             saveService.setOnFailed(e -> ChannelSettingsUi.showSaveError(saveService.getException()));
         }
-
-        Platform.runLater(() -> populateIconGrid(IkonSearcher.search("", GRID_SAMPLE_SIZE)));
     }
 
     // ── ChannelSettingsTab ────────────────────────────────────────────────────────
@@ -115,6 +100,7 @@ public class DetailsChannelTab implements ChannelSettingsTab {
     @Override public boolean isBusy() { return saveService.isRunning(); }
     @Override public String saveButtonText() { return "Save Details"; }
     @Override public void save() { handleSave(); }
+    @Override public void onShown() { iconPicker.close(); }
 
     // ── Create-mode accessors (read by the shell when building the create request) ─
 
@@ -124,21 +110,20 @@ public class DetailsChannelTab implements ChannelSettingsTab {
     // ── Pane ─────────────────────────────────────────────────────────────────────
 
     private VBox buildPane() {
-        // Identity row: icon tile + name
-        StackPane tile = ChannelSettingsUi.channelTile(ctx, 64, "large");
-        tile.setCursor(Cursor.HAND);
-        Tooltip.install(tile, new Tooltip("Pick an icon below"));
-        tile.setOnMouseClicked(e -> searchField.requestFocus());
+        // Identity row: icon button + name, the same height so their edges line up
+        Button iconButton = buildIconButton();
 
         channelNameField.setPromptText("e.g. general, announcements");
         channelNameField.setMaxWidth(Double.MAX_VALUE);
+        channelNameField.setMinHeight(IDENTITY_HEIGHT);
+        channelNameField.setPrefHeight(IDENTITY_HEIGHT);
         channelNameField.setText(ctx.getDraftName());
         channelNameField.textProperty().addListener((obs, o, n) -> ctx.setDraftName(n == null ? "" : n));
+        HBox.setHgrow(channelNameField, Priority.ALWAYS);
 
-        VBox nameBox = new VBox(6, ChannelSettingsUi.sectionLabel("CHANNEL NAME"), channelNameField);
-        HBox.setHgrow(nameBox, Priority.ALWAYS);
-        HBox identityRow = new HBox(14, tile, nameBox);
-        identityRow.setAlignment(Pos.BOTTOM_LEFT);
+        HBox identityRow = new HBox(8, iconButton, channelNameField);
+        identityRow.setAlignment(Pos.CENTER_LEFT);
+        VBox identityBox = new VBox(6, ChannelSettingsUi.sectionLabel("ICON AND NAME"), identityRow);
 
         // Type cards
         voiceCard = buildTypeCard(MaterialDesignM.MICROPHONE, "Voice Channel",
@@ -179,56 +164,27 @@ public class DetailsChannelTab implements ChannelSettingsTab {
 
         VBox typeBox = new VBox(8, ChannelSettingsUi.sectionLabel("CHANNEL TYPE"), typeRow);
 
-        // Icon picker
-        searchField.setPromptText("Search 2000+ icons…");
-        searchField.setMaxWidth(Double.MAX_VALUE);
-
-        resetLink = new Hyperlink("Use default icon");
-        resetLink.setStyle("-fx-font-size: 11px;");
-        resetLink.setOnAction(e -> ctx.setDraftIcon(null));
-        resetLink.visibleProperty().bind(ctx.draftIconProperty().isNotNull());
-        resetLink.managedProperty().bind(resetLink.visibleProperty());
-
-        Region labelSpacer = new Region();
-        HBox.setHgrow(labelSpacer, Priority.ALWAYS);
-        HBox iconHeader = new HBox(ChannelSettingsUi.sectionLabel("ICON"), labelSpacer, resetLink);
-        iconHeader.setAlignment(Pos.CENTER_LEFT);
-
-        iconGrid = new TilePane();
-        iconGrid.setHgap(4);
-        iconGrid.setVgap(4);
-        iconGrid.setPadding(new Insets(4));
-        iconGrid.setPrefTileWidth(ICON_BTN_SIZE);
-        iconGrid.setPrefTileHeight(ICON_BTN_SIZE);
-
-        ScrollPane gridScroll = new ScrollPane(iconGrid);
-        gridScroll.setFitToWidth(true);
-        gridScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        gridScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
-        gridScroll.setStyle("-fx-background: transparent; -fx-background-color: transparent;");
-        VBox.setVgrow(gridScroll, Priority.ALWAYS);
-
-        PauseTransition debounce = new PauseTransition(Duration.millis(280));
-        searchField.textProperty().addListener((obs, o, val) -> {
-            debounce.setOnFinished(e -> {
-                int limit = val == null || val.isBlank() ? GRID_SAMPLE_SIZE : MAX_ICONS;
-                List<Ikon> icons = IkonSearcher.search(val, limit);
-                Platform.runLater(() -> populateIconGrid(icons));
-            });
-            debounce.playFromStart();
-        });
-        ctx.draftIconProperty().addListener((o, a, b) -> highlightSelected());
-
-        Label hint = new Label("Showing a sample - search to find any icon by name");
-        hint.setStyle("-fx-font-size: 10.5px; -fx-text-fill: -color-fg-subtle;");
-
-        VBox iconBox = new VBox(6, iconHeader, searchField, gridScroll, hint);
-        VBox.setVgrow(iconBox, Priority.ALWAYS);
-
-        VBox pane = new VBox(18, identityRow, typeBox, iconBox);
+        VBox pane = new VBox(18, identityBox, typeBox);
         pane.setPadding(new Insets(22, 24, 10, 24));
         pane.setMaxWidth(Double.MAX_VALUE);
         return pane;
+    }
+
+    /** Shows the channel's current icon and opens the picker. */
+    private Button buildIconButton() {
+        FontIcon glyph = new FontIcon(ctx.shownIcon().getValue());
+        glyph.getStyleClass().add("tile-glyph");
+        ctx.shownIcon().addListener((o, a, b) -> glyph.setIconCode(b));
+
+        Button button = new Button(null, glyph);
+        button.getStyleClass().add("icon-picker-tile");
+        button.setFocusTraversable(false);
+        button.setMinSize(IDENTITY_HEIGHT, IDENTITY_HEIGHT);
+        button.setPrefSize(IDENTITY_HEIGHT, IDENTITY_HEIGHT);
+        button.setMaxSize(IDENTITY_HEIGHT, IDENTITY_HEIGHT);
+        button.setTooltip(new Tooltip("Change icon"));
+        button.setOnAction(e -> iconPicker.open(button));
+        return button;
     }
 
     // ── Type cards ────────────────────────────────────────────────────────────
@@ -263,47 +219,8 @@ public class DetailsChannelTab implements ChannelSettingsTab {
         card.setStyle(
                 (selected
                         ? "-fx-background-color: -color-accent-subtle; -fx-border-color: -color-accent-emphasis;"
-                        : "-fx-background-color: -color-bg-subtle;    -fx-border-color: -color-border-default;") +
-                        " -fx-background-radius: 3; -fx-border-radius: 3; -fx-border-width: 1.5; -fx-cursor: hand;");
-    }
-
-    // ── Icon grid ─────────────────────────────────────────────────────────────
-
-    private void populateIconGrid(List<Ikon> icons) {
-        iconGrid.getChildren().clear();
-        for (Ikon ikon : icons) iconGrid.getChildren().add(buildIconButton(ikon));
-        highlightSelected();
-    }
-
-    private Button buildIconButton(Ikon ikon) {
-        FontIcon icon = new FontIcon(ikon);
-        icon.setIconSize(18);
-        Button btn = new Button(null, icon);
-        btn.setMinSize(ICON_BTN_SIZE, ICON_BTN_SIZE);
-        btn.setMaxSize(ICON_BTN_SIZE, ICON_BTN_SIZE);
-        btn.setPrefSize(ICON_BTN_SIZE, ICON_BTN_SIZE);
-        btn.setFocusTraversable(false);
-        btn.getStyleClass().add(Styles.FLAT);
-        btn.setUserData(ikon);
-        btn.setTooltip(new Tooltip(IkonSearcher.label(ikon)));
-        btn.setOnAction(e -> {
-            // Clicking the selected icon again goes back to the type's default glyph.
-            boolean already = ikon.equals(ctx.getDraftIcon());
-            ctx.setDraftIcon(already ? null : ikon);
-        });
-        return btn;
-    }
-
-    private void highlightSelected() {
-        Ikon sel = ctx.getDraftIcon();
-        for (Node n : iconGrid.getChildren()) {
-            boolean on = sel != null && sel.equals(n.getUserData());
-            if (on) {
-                if (!n.getStyleClass().contains(Styles.ACCENT)) n.getStyleClass().add(Styles.ACCENT);
-            } else {
-                n.getStyleClass().remove(Styles.ACCENT);
-            }
-        }
+                        : "-fx-background-color: transparent; -fx-border-color: -color-border-subtle;") +
+                        " -fx-background-radius: 3; -fx-border-radius: 3; -fx-border-width: 1; -fx-cursor: hand;");
     }
 
     // ── Edit-mode dirty state / save ────────────────────────────────────────────

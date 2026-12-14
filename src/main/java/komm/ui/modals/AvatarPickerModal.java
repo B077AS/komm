@@ -43,7 +43,6 @@ public class AvatarPickerModal extends HBox {
     private final StackPane largePreview = new StackPane();
     private final StackPane chatPreview = new StackPane();
     private final HBox smallPreviews = new HBox(10);
-    private final Label designName = new Label();
     private final GridPane symbolGrid = new GridPane();
     private final List<Runnable> refreshers = new ArrayList<>();
 
@@ -84,10 +83,6 @@ public class AvatarPickerModal extends HBox {
         largePreview.setPadding(new Insets(4));
         largePreview.setStyle("-fx-border-color: -color-accent-7; -fx-border-width: 2.5px; -fx-border-radius: 100px;");
 
-        designName.setStyle("-fx-font-size: 12px; -fx-text-fill: -color-fg-muted;");
-        designName.setMaxWidth(Double.MAX_VALUE);
-        designName.setAlignment(Pos.CENTER);
-
         Label sizesLabel = new Label("AT REAL SIZE");
         sizesLabel.setStyle("-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: -color-fg-subtle;");
         sizesLabel.setMaxWidth(Double.MAX_VALUE);
@@ -106,7 +101,7 @@ public class AvatarPickerModal extends HBox {
         smallPreviews.setAlignment(Pos.CENTER_LEFT);
         smallPreviews.setPadding(new Insets(0, 11, 0, 11));
 
-        VBox column = new VBox(12, title, largePreview, designName,
+        VBox column = new VBox(12, title, largePreview,
                 new Separator(Orientation.HORIZONTAL), sizesLabel, sample, smallPreviews);
         column.setAlignment(Pos.TOP_CENTER);
         column.setPadding(new Insets(22, 20, 22, 20));
@@ -265,11 +260,10 @@ public class AvatarPickerModal extends HBox {
     private void refresh() {
         largePreview.getChildren().setAll(AvatarArt.view(design, name, 150));
         chatPreview.getChildren().setAll(AvatarArt.view(design, name, 38));
-        Label sizes = new Label("32 · 24 · 14 px");
+        Label sizes = new Label("32 | 24 | 14 px");
         sizes.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-fg-subtle;");
         smallPreviews.getChildren().setAll(AvatarArt.view(design, name, 32), AvatarArt.view(design, name, 24),
                 AvatarArt.view(design, name, 14), sizes);
-        designName.setText(design.describe());
         refreshers.forEach(Runnable::run);
     }
 

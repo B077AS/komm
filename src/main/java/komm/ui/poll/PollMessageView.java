@@ -137,8 +137,8 @@ public class PollMessageView extends VBox {
         }
 
         String kind = p.isAllowMultiple() ? "Select one or more answers" : "Select one answer";
-        hintLabel.setText(ended ? (p.isAnonymous() ? "Final results · anonymous" : "Final results")
-                : kind + (p.isAnonymous() ? " · anonymous" : ""));
+        hintLabel.setText(ended ? (p.isAnonymous() ? "Final results  |  anonymous" : "Final results")
+                : kind + (p.isAnonymous() ? "  |  anonymous" : ""));
 
         boolean canEnd = !ended && canEnd();
         endButton.setVisible(canEnd);
@@ -167,7 +167,7 @@ public class PollMessageView extends VBox {
         text.setStyle(winner || selected ? "-fx-font-weight: bold;" : "");
         HBox.setHgrow(text, Priority.ALWAYS);
 
-        Label result = new Label(Math.round(share * 100) + "%  ·  " + option.getVotes());
+        Label result = new Label(Math.round(share * 100) + "%  |  " + option.getVotes());
         result.setMinWidth(Region.USE_PREF_SIZE);
         result.setStyle("-fx-font-size: 11.5px; -fx-text-fill: -color-fg-muted;");
 
@@ -237,7 +237,7 @@ public class PollMessageView extends VBox {
         } else {
             time = "No end date";
         }
-        statusLabel.setText(votes + "  ·  " + time);
+        statusLabel.setText(votes + "  |  " + time);
     }
 
     private static String remaining(LocalDateTime now, LocalDateTime end) {

@@ -12,12 +12,12 @@ import java.util.List;
  * AudioDeviceService — bridges VoiceChannelClient and JavaFX UI controls.
  *
  * Design principles:
- *  • Depends on VoiceChannelClient via constructor injection, not via App globals.
- *  • Does NOT own any permanent listener state — each call to bind() is self-contained.
- *  • Device list refresh is driven by VoiceChannelClient's OS device-change callback,
+ *  - Depends on VoiceChannelClient via constructor injection, not via App globals.
+ *  - Does NOT own any permanent listener state — each call to bind() is self-contained.
+ *  - Device list refresh is driven by VoiceChannelClient's OS device-change callback,
  *    so the ComboBoxes update automatically when headphones are plugged in or out.
- *  • All JavaFX mutations are guarded by Platform.runLater().
- *  • mic/speaker mute are thin delegates — no state duplication.
+ *  - All JavaFX mutations are guarded by Platform.runLater().
+ *  - mic/speaker mute are thin delegates — no state duplication.
  *
  * Usage (e.g. from a settings controller):
  *

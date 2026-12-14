@@ -26,6 +26,7 @@ import javafx.scene.layout.*;
 import javafx.util.Duration;
 import komm.App;
 import komm.ui.customnodes.CustomNotification;
+import komm.ui.modals.serversettings.ServerSettingsUi;
 import komm.utils.UserSettings;
 import komm.webrtc.ScreenContentMode;
 import komm.webrtc.VideoCodecChoice;
@@ -291,7 +292,7 @@ public class ScreenShareModal extends HBox {
     private HBox createFooter() {
         HBox footer = new HBox(10);
         footer.setAlignment(Pos.CENTER_LEFT);
-        footer.setPadding(new Insets(12, 24, 18, 24));
+        footer.setPadding(new Insets(14, 24, 14, 24));
         footer.setStyle("-fx-border-color: -color-border-default; -fx-border-width: 1px 0 0 0;");
 
         audioCheck = new CheckBox("Stream computer audio");
@@ -347,17 +348,13 @@ public class ScreenShareModal extends HBox {
         root.setPadding(new Insets(20, 24, 16, 24));
         root.setAlignment(Pos.TOP_LEFT);
 
-        Label resLabel = new Label("Resolution");
-        resLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
-
         ToggleGroup resGroup = new ToggleGroup();
         HBox resRow = new HBox(8);
         for (int res : new int[]{360, 480, 720, 1080, 1440}) {
             ToggleButton btn = new ToggleButton(res + "p");
             btn.setToggleGroup(resGroup);
             btn.setFocusTraversable(false);
-            btn.getStyleClass().addAll(Styles.BUTTON_OUTLINED, Styles.SMALL);
-            btn.setPrefWidth(70);
+            btn.getStyleClass().add("choice-chip");
             if (res == selectedResolution) btn.setSelected(true);
             int r = res;
             btn.selectedProperty().addListener((obs, was, is) -> {
@@ -372,17 +369,13 @@ public class ScreenShareModal extends HBox {
             if (nv == null) old.setSelected(true);
         });
 
-        Label fpsLabel = new Label("Frame Rate");
-        fpsLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
-
         ToggleGroup fpsGroup = new ToggleGroup();
         HBox fpsRow = new HBox(8);
         for (int fps : new int[]{15, 30, 60, 120}) {
             ToggleButton btn = new ToggleButton(fps + " fps");
             btn.setToggleGroup(fpsGroup);
             btn.setFocusTraversable(false);
-            btn.getStyleClass().addAll(Styles.BUTTON_OUTLINED, Styles.SMALL);
-            btn.setPrefWidth(80);
+            btn.getStyleClass().add("choice-chip");
             if (fps == selectedFps) btn.setSelected(true);
             int f = fps;
             btn.selectedProperty().addListener((obs, was, is) -> {
@@ -397,27 +390,18 @@ public class ScreenShareModal extends HBox {
             if (nv == null) old.setSelected(true);
         });
 
-        Label contentLabel = new Label("Optimize For");
-        contentLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
-
         ToggleGroup contentGroup = new ToggleGroup();
         HBox contentRow = new HBox(8);
-        Label contentHint = new Label(selectedContentMode.getDescription());
-        contentHint.getStyleClass().addAll(Styles.TEXT_MUTED, Styles.TEXT_SMALL);
-        contentHint.setWrapText(true);
-        contentHint.setMaxWidth(440);
         for (ScreenContentMode mode : ScreenContentMode.values()) {
             ToggleButton btn = new ToggleButton(mode.getDisplayName());
             btn.setToggleGroup(contentGroup);
             btn.setFocusTraversable(false);
-            btn.getStyleClass().addAll(Styles.BUTTON_OUTLINED, Styles.SMALL);
-            btn.setPrefWidth(80);
+            btn.getStyleClass().add("choice-chip");
             if (mode == selectedContentMode) btn.setSelected(true);
             btn.selectedProperty().addListener((obs, was, is) -> {
                 if (is) {
                     selectedContentMode = mode;
                     UserSettings.getInstance().setScreenShareContentMode(mode);
-                    contentHint.setText(mode.getDescription());
                 }
             });
             contentRow.getChildren().add(btn);
@@ -426,28 +410,20 @@ public class ScreenShareModal extends HBox {
             if (nv == null) old.setSelected(true);
         });
 
-        Label codecLabel = new Label("Encoder");
-        codecLabel.setStyle("-fx-font-size: 12px; -fx-font-weight: bold;");
-
         // GPU entries only appear where this machine encodes that codec in hardware; a GPU
         // encoder that fails mid-stream falls back to the software encoder on its own.
         ToggleGroup codecGroup = new ToggleGroup();
         javafx.scene.layout.FlowPane codecRow = new javafx.scene.layout.FlowPane(8, 8);
-        Label codecHint = new Label();
-        codecHint.getStyleClass().addAll(Styles.TEXT_MUTED, Styles.TEXT_SMALL);
-        codecHint.setWrapText(true);
-        codecHint.setMaxWidth(440);
         for (VideoCodecChoice c : VideoCodecChoice.available()) {
             ToggleButton btn = new ToggleButton(c.label());
             btn.setToggleGroup(codecGroup);
             btn.setFocusTraversable(false);
-            btn.getStyleClass().addAll(Styles.BUTTON_OUTLINED, Styles.SMALL);
+            btn.getStyleClass().add("choice-chip");
             if (c == selectedCodec) btn.setSelected(true);
             btn.selectedProperty().addListener((obs, was, is) -> {
                 if (is) {
                     selectedCodec = c;
                     UserSettings.getInstance().setScreenShareCodec(c);
-                    codecHint.setText(codecHint(c));
                 }
             });
             codecRow.getChildren().add(btn);
@@ -460,25 +436,17 @@ public class ScreenShareModal extends HBox {
         codecGroup.selectedToggleProperty().addListener((obs, old, nv) -> {
             if (nv == null) old.setSelected(true);
         });
-        codecHint.setText(codecHint(selectedCodec));
 
-        root.getChildren().addAll(resLabel, resRow, fpsLabel, fpsRow, contentLabel, contentRow, contentHint,
-                codecLabel, codecRow, codecHint);
-        // A hint belongs to the row above it: pull it closer than the next section.
-        VBox.setMargin(contentHint, new Insets(-12, 0, 0, 0));
-        VBox.setMargin(codecHint, new Insets(-12, 0, 0, 0));
+        root.getChildren().addAll(
+                section("Resolution", resRow),
+                section("Frame Rate", fpsRow),
+                section("Optimize For", contentRow),
+                section("Encoder", codecRow));
         return root;
     }
 
-    private static String codecHint(VideoCodecChoice choice) {
-        VideoCodecChoice c = choice.resolve();
-        String base = c.isHardwareEncoded()
-                ? "Encoded by your graphics card — lowest CPU usage. Falls back to the CPU if the GPU encoder fails."
-                : "Encoded on the CPU (" + c.getDisplayName() + "). Higher resolutions and frame rates cost noticeably more CPU.";
-        if (choice == VideoCodecChoice.AUTO) {
-            base = (c.isHardwareEncoded() ? "Uses your GPU. " : "No supported GPU encoder found, uses the CPU. ") + base;
-        }
-        return base;
+    private static VBox section(String title, Node choices) {
+        return new VBox(8, ServerSettingsUi.sectionLabel(title), choices);
     }
 
     // ── Source loading ────────────────────────────────────────────────────────
@@ -644,11 +612,6 @@ public class ScreenShareModal extends HBox {
             activeNavItem = screensNavItem;
         }
         animateContentTo(screenScroll);
-        if (selectedCard != null && selectedCard.isWindow()) {
-            selectedCard.setSelected(false);
-            selectedCard = null;
-            updateSelectionState(null);
-        }
     }
 
     private void switchToWindows() {
@@ -659,11 +622,6 @@ public class ScreenShareModal extends HBox {
             activeNavItem = windowsNavItem;
         }
         animateContentTo(windowScroll);
-        if (selectedCard != null && !selectedCard.isWindow()) {
-            selectedCard.setSelected(false);
-            selectedCard = null;
-            updateSelectionState(null);
-        }
     }
 
     /** Wayland: no source grid — explain that the desktop portal picks the source. */

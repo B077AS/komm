@@ -56,10 +56,10 @@ public enum VideoCodecChoice {
         return this;
     }
 
-    /** "H.264 · GPU", "VP8 · CPU", or for AUTO "Auto (H.264 · GPU)". */
+    /** "H.264 (GPU)", "VP8 (CPU)", or for AUTO "Auto: H.264 (GPU)". */
     public String label() {
-        if (this == AUTO) return "Auto (" + resolve().label() + ")";
-        return displayName + (isHardwareEncoded() ? " · GPU" : " · CPU");
+        if (this == AUTO) return "Auto: " + resolve().label();
+        return displayName + (isHardwareEncoded() ? " (GPU)" : " (CPU)");
     }
 
     /** Choices worth offering on this machine, AUTO first. */
