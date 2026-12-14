@@ -130,7 +130,7 @@ public class AddSoundModal extends VBox {
         title.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
         Label subtitle = new Label((server
                 ? "Shared with everyone on this server"
-                : "Saved on this device") + " · slot " + (slot + 1));
+                : "Saved on this device") + "  |  slot " + (slot + 1));
         subtitle.setStyle("-fx-font-size: 11.5px; -fx-text-fill: -color-fg-muted;");
         VBox titleBox = new VBox(1, title, subtitle);
         titleBox.setAlignment(Pos.CENTER_LEFT);
@@ -279,7 +279,7 @@ public class AddSoundModal extends VBox {
 
         Label main = new Label("Choose an audio file");
         main.setStyle("-fx-font-size: 13px; -fx-font-weight: bold;");
-        Label sub = new Label("MP3 or WAV · up to 20 MB");
+        Label sub = new Label("MP3 or WAV  |  up to 20 MB");
         sub.setStyle("-fx-font-size: 11px; -fx-text-fill: -color-fg-muted;");
 
         VBox content = new VBox(6, up, main, sub);

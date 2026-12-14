@@ -25,6 +25,7 @@ import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignS;
 
+import java.util.Locale;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -437,15 +438,11 @@ public class PermissionsChannelTab implements ChannelSettingsTab {
         Button allowBtn = buildSegmentBtn("Allow", OverrideState.ALLOW, currentState);
         Button denyBtn = buildSegmentBtn("Deny", OverrideState.DENY, currentState);
 
-        inheritBtn.setStyle(inheritBtn.getStyle() + "-fx-background-radius: 2 0 0 2; -fx-border-radius: 2 0 0 2;");
-        allowBtn.setStyle(allowBtn.getStyle() + "-fx-background-radius: 0; -fx-border-radius: 0; -fx-border-left-width: 0;");
-        denyBtn.setStyle(denyBtn.getStyle() + "-fx-background-radius: 0 2 2 0; -fx-border-radius: 0 2 2 0; -fx-border-left-width: 0;");
-
         inheritBtn.setOnAction(e -> applyOverride(perm, OverrideState.INHERIT, roleOverrides));
         allowBtn.setOnAction(e -> applyOverride(perm, OverrideState.ALLOW, roleOverrides));
         denyBtn.setOnAction(e -> applyOverride(perm, OverrideState.DENY, roleOverrides));
 
-        HBox segmented = new HBox(0, inheritBtn, allowBtn, denyBtn);
+        HBox segmented = new HBox(6, inheritBtn, allowBtn, denyBtn);
         segmented.setAlignment(Pos.CENTER_RIGHT);
 
         Region spacer = new Region();
@@ -457,20 +454,12 @@ public class PermissionsChannelTab implements ChannelSettingsTab {
         return row;
     }
 
-    private Button buildSegmentBtn(String label, OverrideState btnState, OverrideState currentState) {
+    /** One of the Inherit / Allow / Deny chips; the current one takes its state's colour. */
+    static Button buildSegmentBtn(String label, OverrideState btnState, OverrideState currentState) {
         Button btn = new Button(label);
         btn.setFocusTraversable(false);
-        btn.getStyleClass().add(Styles.SMALL);
-        if (btnState == currentState) {
-            switch (btnState) {
-                case ALLOW -> btn.getStyleClass().add(Styles.SUCCESS);
-                case DENY -> btn.getStyleClass().add(Styles.DANGER);
-                case INHERIT -> btn.getStyleClass().add(Styles.ACCENT);
-            }
-        } else {
-            btn.getStyleClass().add(Styles.FLAT);
-            btn.setStyle("-fx-opacity: 0.60;");
-        }
+        btn.getStyleClass().add("perm-choice");
+        if (btnState == currentState) btn.getStyleClass().add(btnState.name().toLowerCase(Locale.ROOT));
         return btn;
     }
 

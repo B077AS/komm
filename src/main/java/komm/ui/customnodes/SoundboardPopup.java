@@ -575,7 +575,6 @@ public class SoundboardPopup extends Popup {
         slot.setMaxSize(SLOT_W, SLOT_H);
         slot.getStyleClass().add("soundboard-slot");
         slot.setFocusTraversable(false);
-        NotchShape.apply(slot);
 
         if (!playable) {
             slot.setOpacity(0.45);

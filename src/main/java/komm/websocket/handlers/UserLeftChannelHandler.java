@@ -33,8 +33,8 @@ public class UserLeftChannelHandler implements WsInboundMessageHandler {
         boolean isSelf = App.getUser() != null && App.getUser().getUserId().equals(userId);
 
         // A user leaving the voice channel must silence the soundboards they triggered:
-        //  • if it's us, stop everything we're hearing locally;
-        //  • otherwise, stop just that user's sounds (and clear their ring).
+        //  - if it's us, stop everything we're hearing locally;
+        //  - otherwise, stop just that user's sounds (and clear their ring).
         if (isSelf) {
             if (App.getWebrtcRoomClient() != null) App.getWebrtcRoomClient().stopSoundboards();
         } else if (App.getWebrtcRoomClient() != null) {

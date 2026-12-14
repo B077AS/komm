@@ -346,7 +346,7 @@ public class SearchResultsPanel extends VBox {
                 line.setAlignment(Pos.TOP_LEFT);
                 out.add(line);
                 int voters = m.getPoll() != null ? m.getPoll().getTotalVoters() : 0;
-                out.add(meta("Poll · " + voters + (voters == 1 ? " voter" : " voters")));
+                out.add(meta("Poll  |  " + voters + (voters == 1 ? " voter" : " voters")));
             }
             case GIF -> out.add(kindTag(Feather.FILM, "GIF"));
             case URL_IMAGE -> out.add(kindTag(Feather.IMAGE, "Image"));
