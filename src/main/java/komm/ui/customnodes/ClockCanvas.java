@@ -1,18 +1,17 @@
 package komm.ui.customnodes;
 
-import javafx.animation.Animation;
-import javafx.animation.KeyFrame;
-import javafx.animation.Timeline;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.Background;
 import javafx.scene.layout.Region;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.Paint;
-import javafx.util.Duration;
 import komm.App;
 import komm.ui.theme.ThemeManager;
+import komm.ui.utils.FxTicker;
 
 import java.time.LocalTime;
 
@@ -47,40 +46,46 @@ public class ClockCanvas extends Canvas {
         {{false,true, true, true, false},{true, false,false,false,true },{false,true, true, true, true },{false,false,false,false,true },{false,true, true, true, false}}, // 9
     };
 
-    private final Timeline timeline;
+    /**
+     * Redraws on every wall-clock second. Not a Timeline: a playing animation makes JavaFX pulse
+     * ~60 times a second for as long as the clock is on screen (the whole server page).
+     */
+    private final FxTicker.Ticker ticker = FxTicker.everyAligned(java.time.Duration.ofSeconds(1), () -> {
+        Color accent = (Color) getUserData();
+        if (accent != null) draw(accent);
+    });
+
+    /** Held strongly here, registered weakly on the global ThemeManager so a detached clock can be collected. */
+    private final ChangeListener<Object> themeListener;
 
     public ClockCanvas() {
         super(W, DH);
 
-        timeline = new Timeline(new KeyFrame(Duration.seconds(1), e -> {
-            Color accent = (Color) getUserData();
-            if (accent != null) draw(accent);
-        }));
-        timeline.setCycleCount(Animation.INDEFINITE);
-
         sceneProperty().addListener((obs, old, scene) -> {
             if (scene != null) {
                 Platform.runLater(() -> {
+                    if (getScene() == null) return;
                     Color accent = resolveAccent();
                     setUserData(accent);
                     draw(accent);
-                    timeline.play();
+                    ticker.play();
                 });
             } else {
-                timeline.stop();
+                ticker.stop();
             }
         });
 
         // Re-resolve the accent color on live theme switches — the scene-property
         // listener above only fires on attach/detach, so it misses in-place theme
         // changes while this node stays mounted (e.g. switching theme on the server page).
-        ThemeManager.get().appearanceProperty().addListener((obs, old, newAppearance) -> {
+        themeListener = (obs, old, newAppearance) -> {
             if (getScene() != null) {
                 Color accent = resolveAccent();
                 setUserData(accent);
                 draw(accent);
             }
-        });
+        };
+        ThemeManager.get().appearanceProperty().addListener(new WeakChangeListener<>(themeListener));
     }
 
     public double getPreferredWidth() { return W; }

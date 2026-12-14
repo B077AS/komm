@@ -6,15 +6,14 @@ import com.google.gson.JsonParser;
 import dev.onvoid.webrtc.RTCIceCandidate;
 import dev.onvoid.webrtc.RTCSessionDescription;
 import dev.onvoid.webrtc.RTCSdpType;
-import jakarta.websocket.*;
 import komm.App;
 import komm.api.json.GsonProvider;
 import komm.ui.cards.ChannelCard;
+import komm.websocket.WsConnection;
 import livekit.LivekitModels;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
-import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -30,7 +29,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 @Slf4j
-public class LiveKitSignalingClient extends Endpoint {
+public class LiveKitSignalingClient implements WsConnection.Listener {
 
     private final Gson gson = GsonProvider.get();
 
@@ -81,7 +80,7 @@ public class LiveKitSignalingClient extends Endpoint {
     private volatile long lastRttMs;
     private volatile ScheduledFuture<?> keepalive;
 
-    private volatile Session wsSession;
+    private volatile WsConnection wsSession;
     private volatile RTCSessionDescription pendingPublisherOffer;
 
     private final Map<String, String> sidToIdentity         = new ConcurrentHashMap<>();
@@ -103,10 +102,7 @@ public class LiveKitSignalingClient extends Endpoint {
         String url = signalUrl + "?access_token=" + token
                 + "&sdk=javaclient&version=1.0&protocol=9&auto_subscribe=1";
         try {
-            ClientEndpointConfig config = ClientEndpointConfig.Builder.create().build();
-            WebSocketContainer container = komm.websocket.InstallationWebSockets.container(sslContext);
-            container.setDefaultMaxTextMessageBufferSize(128 * 1024);
-            container.connectToServer(this, config, URI.create(url));
+            WsConnection.connect(URI.create(url), sslContext, Map.of(), this);
             log.info("[LiveKit] Connecting to {}", signalUrl);
         } catch (Exception e) {
             throw new RuntimeException("Failed to connect to LiveKit signal: " + e.getMessage(), e);
@@ -116,13 +112,8 @@ public class LiveKitSignalingClient extends Endpoint {
     public void disconnect() {
         closing = true;
         stopKeepalive();
-        Session s = wsSession;
-        if (s != null && s.isOpen()) {
-            try {
-                s.close();
-            } catch (IOException ignored) {
-            }
-        }
+        WsConnection s = wsSession;
+        if (s != null && s.isOpen()) s.close();
         wsSession = null;
         sidToIdentity.clear();
         trackSidToName.clear();
@@ -308,14 +299,14 @@ public class LiveKitSignalingClient extends Endpoint {
     }
 
     private void sendBinary(com.google.protobuf.MessageLite msg) {
-        Session s = wsSession;
+        WsConnection s = wsSession;
         if (s == null || !s.isOpen()) {
             log.warn("[LiveKit] Cannot send — not connected");
             return;
         }
         try {
-            s.getBasicRemote().sendBinary(ByteBuffer.wrap(msg.toByteArray()));
-        } catch (IOException e) {
+            s.sendBinary(ByteBuffer.wrap(msg.toByteArray()));
+        } catch (Exception e) {
             log.warn("[LiveKit] Send failed: {}", e.getMessage());
         }
     }
@@ -345,7 +336,7 @@ public class LiveKitSignalingClient extends Endpoint {
                 connectionLost("no response from the server for " + silentMs / 1000 + " s");
                 return;
             }
-            Session s = wsSession;
+            WsConnection s = wsSession;
             if (s == null || !s.isOpen()) return;
             byte[] ping = livekit.LivekitRtc.SignalRequest.newBuilder()
                     .setPingReq(livekit.LivekitRtc.Ping.newBuilder()
@@ -356,7 +347,7 @@ public class LiveKitSignalingClient extends Endpoint {
             try {
                 // Async: a blocking send towards a dead peer could stall this tick — and with
                 // it the very timeout check that is meant to detect that peer.
-                s.getAsyncRemote().sendBinary(ByteBuffer.wrap(ping));
+                s.sendBinaryAsync(ByteBuffer.wrap(ping));
             } catch (Exception e) {
                 log.debug("[LiveKit] ping_req send failed: {}", e.getMessage());
             }
@@ -373,42 +364,36 @@ public class LiveKitSignalingClient extends Endpoint {
         if (closing || !lost.compareAndSet(false, true)) return;
         stopKeepalive();
         log.warn("[LiveKit] Signal connection lost: {}", reason);
-        Session s = wsSession;
+        WsConnection s = wsSession;
         wsSession = null;
         if (s != null && s.isOpen()) {
-            // Closing writes a close frame; towards a dead peer that may block, so not on this thread.
-            Thread.startVirtualThread(() -> {
-                try {
-                    s.close(new CloseReason(CloseReason.CloseCodes.GOING_AWAY, "connection lost"));
-                } catch (Exception ignored) {
-                }
-            });
+            // Queues the Close frame and returns: towards a dead peer the connection is aborted
+            // after a grace period, never blocking this (keepalive) thread.
+            s.close(1001, "connection lost");
         }
         Consumer<String> cb = onConnectionLost;
         if (cb != null) cb.accept(reason);
     }
 
     @Override
-    public void onOpen(Session session, EndpointConfig config) {
+    public void onOpen(WsConnection session) {
         this.wsSession = session;
         lastReceivedNanos = System.nanoTime();
+    }
 
-        session.addMessageHandler(ByteBuffer.class, data -> {
-            lastReceivedNanos = System.nanoTime();
-            try {
-                byte[] bytes = new byte[data.remaining()];
-                data.get(bytes);
-                livekit.LivekitRtc.SignalResponse response =
-                        livekit.LivekitRtc.SignalResponse.parseFrom(bytes);
-                dispatchProto(response);
-            } catch (Throwable e) {
-                // Must catch Throwable, not just Exception: NoClassDefFoundError (an Error)
-                // escaping here causes Tyrus to treat the message handler as fatally broken
-                // and close the WebSocket session, dropping the signaling connection even
-                // though the WebRTC peer connection is still healthy.
-                log.warn("[LiveKit] Failed to parse binary frame: {}", e.getMessage());
-            }
-        });
+    @Override
+    public void onBinary(WsConnection session, ByteBuffer data) {
+        lastReceivedNanos = System.nanoTime();
+        try {
+            livekit.LivekitRtc.SignalResponse response =
+                    livekit.LivekitRtc.SignalResponse.parseFrom(data);
+            dispatchProto(response);
+        } catch (Throwable e) {
+            // Catch Throwable, not just Exception: a parse or dispatch failure (even an Error)
+            // must only drop this frame, never the signaling connection, whose WebRTC peer
+            // connection may still be healthy.
+            log.warn("[LiveKit] Failed to parse binary frame: {}", e.getMessage());
+        }
     }
 
     private void dispatchProto(livekit.LivekitRtc.SignalResponse msg) {
@@ -580,15 +565,15 @@ public class LiveKitSignalingClient extends Endpoint {
     }
 
     @Override
-    public void onClose(Session session, CloseReason reason) {
+    public void onClose(WsConnection session, int statusCode, String reason) {
         if (wsSession == session) this.wsSession = null;
         sidToIdentity.clear();
-        log.info("[LiveKit] Signal WebSocket closed: {} {}", reason.getCloseCode(), reason.getReasonPhrase());
-        connectionLost("closed by the server (" + reason.getCloseCode() + " " + reason.getReasonPhrase() + ")");
+        log.info("[LiveKit] Signal WebSocket closed: {} {}", statusCode, reason);
+        connectionLost("closed by the server (" + statusCode + " " + reason + ")");
     }
 
-    @OnError
-    public void onError(Session session, Throwable t) {
+    @Override
+    public void onError(WsConnection session, Throwable t) {
         log.error("[LiveKit] Signal error: {}", t.getMessage(), t);
         Consumer<String> cb = onError;
         if (cb != null) cb.accept(t.getMessage());

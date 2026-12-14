@@ -139,7 +139,7 @@ public class LinuxAudioLoopbackCapture implements AudioLoopbackCapture {
      * The result is cached after the first call.
      */
     public static boolean isSupported() {
-        if (!Platform.isLinux()) return false;
+        if (!komm.utils.OS.isLinux()) return false;
         if (supportedCache != null) return supportedCache;
         try {
             Native.load("pulse-simple", PulseSimple.class);

@@ -794,7 +794,7 @@ public class EmojiMessageContent extends VBox {
             // usually fails there, so shell out to the native URL handler.
             // (macOS is not a supported target, so no "open" branch here.)
             try {
-                ProcessBuilder pb = com.sun.jna.Platform.isWindows()
+                ProcessBuilder pb = komm.utils.OS.isWindows()
                         ? new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", normalized)
                         : new ProcessBuilder("xdg-open", normalized);
                 pb.start();

@@ -3,7 +3,6 @@ package komm.websocket;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import jakarta.websocket.*;
 import komm.api.json.GsonProvider;
 import komm.websocket.handlers.*;
 import komm.websocket.interfaces.WsInboundMessageHandler;
@@ -11,21 +10,21 @@ import komm.websocket.messages.WsMessage;
 import komm.websocket.messages.WsMessageType;
 import lombok.extern.slf4j.Slf4j;
 
-import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
+/** An installation's app WebSocket, on the JDK WebSocket client via {@link WsConnection}. */
 @Slf4j
-public class InstallationWsClient extends Endpoint {
+public class InstallationWsClient implements WsConnection.Listener {
 
     private final String baseUrl;
     private final javax.net.ssl.SSLContext sslContext;
     private final Gson gson = GsonProvider.get();
 
-    private volatile Session session;
+    private volatile WsConnection session;
     private final PingService pingService = new PingService();
 
     private final Map<WsMessageType, WsInboundMessageHandler> handlers = new ConcurrentHashMap<>();
@@ -87,16 +86,10 @@ public class InstallationWsClient extends Endpoint {
 
     public void connect(String accessToken) {
         try {
-            ClientEndpointConfig config = ClientEndpointConfig.Builder.create()
-                    .configurator(new ClientEndpointConfig.Configurator() {
-                        @Override
-                        public void beforeRequest(Map<String, List<String>> headers) {
-                            headers.put("Authorization", List.of("Bearer " + accessToken));
-                        }
-                    })
-                    .build();
-            WebSocketContainer container = InstallationWebSockets.container(sslContext);
-            container.connectToServer(this, config, URI.create(baseUrl + "/ws"));
+            // Host verification: installations sit on bare IPs; the hub-CA trust manager in
+            // sslContext checks the hub-signed identity instead (same as the REST client).
+            WsConnection.connect(URI.create(baseUrl + "/ws"), sslContext,
+                    Map.of("Authorization", "Bearer " + accessToken), this);
         } catch (Exception e) {
             throw new RuntimeException("Failed to connect to installation WS: " + e.getMessage(), e);
         }
@@ -137,23 +130,26 @@ public class InstallationWsClient extends Endpoint {
     // ── Endpoint callbacks ────────────────────────────────────────────────────
 
     @Override
-    public void onOpen(Session session, EndpointConfig config) {
+    public void onOpen(WsConnection session) {
         this.session = session;
-        session.setMaxTextMessageBufferSize(100 * 1024 * 1024);
-        session.addMessageHandler(String.class, this::handleMessage);
         pingService.start(this);
         log.info("Installation WS connected to {}", baseUrl);
     }
 
     @Override
-    public void onClose(Session session, CloseReason reason) {
-        pingService.stop();
-        this.session = null;
-        log.info("Installation WS closed: {}", reason.getReasonPhrase());
+    public void onText(WsConnection session, String text) {
+        handleMessage(text);
     }
 
     @Override
-    public void onError(Session session, Throwable error) {
+    public void onClose(WsConnection session, int statusCode, String reason) {
+        pingService.stop();
+        if (this.session == session) this.session = null;
+        log.info("Installation WS closed: {} {}", statusCode, reason);
+    }
+
+    @Override
+    public void onError(WsConnection session, Throwable error) {
         log.error("Installation WS error: {}", error.getMessage());
     }
 
@@ -184,24 +180,19 @@ public class InstallationWsClient extends Endpoint {
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void sendRaw(String text) {
-        Session s = session;
+        WsConnection s = session;
         if (s == null || !s.isOpen()) {
             log.warn("Cannot send — not connected");
             return;
         }
-        s.getAsyncRemote().sendText(text, result -> {
-            if (!result.isOK()) {
-                log.warn("Async send failed: {}", result.getException().getMessage());
-            }
+        s.sendTextAsync(text).whenComplete((r, e) -> {
+            if (e != null) log.warn("Async send failed: {}", e.getMessage());
         });
     }
 
     private void closeQuietly() {
-        try {
-            Session s = session;
-            if (s != null && s.isOpen()) s.close();
-        } catch (IOException ignored) {
-        }
+        WsConnection s = session;
         session = null;
+        if (s != null && s.isOpen()) s.close();
     }
 }

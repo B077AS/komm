@@ -6,8 +6,6 @@ import dev.onvoid.webrtc.media.audio.AudioProcessingConfig;
 import dev.onvoid.webrtc.media.audio.AudioProcessingStreamConfig;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-
 /**
  * Noise suppression with two backends:
  *  1. RNNoise (via rnnoise4j) — primary, 48 kHz native, bundles native library
@@ -16,9 +14,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * RNNoise processes 480-sample (10 ms) frames; our 960-sample (20 ms) pipeline
  * frame is split into two halves before inference.
  *
- * A dedicated inference thread decouples CPU-bound denoising from the real-time
- * audio capture thread. The ring buffers introduce ~20 ms of additional latency
- * (one frame) on startup, then run in steady state.
+ * Denoising runs inline on the pipeline thread: RNNoise needs a fraction of a millisecond
+ * per 10 ms of audio, far inside the 20 ms frame budget. It used to run on its own
+ * inference thread behind two ring buffers, which cost a thread that woke 50+ times a
+ * second (10 times a second even outside voice), two hand-offs and ~15 short-lived arrays
+ * per frame. The output keeps that design's steady-state timing exactly: each call returns
+ * the denoised PREVIOUS frame (one frame, 20 ms, of delay; silence for the very first
+ * frame), because the VAD gate downstream was tuned against that alignment.
  *
  * Ported from Java-vad reference project.
  */
@@ -39,19 +41,15 @@ public class NoiseSuppressor implements AutoCloseable {
     private final AudioProcessingStreamConfig streamCfg =
             new AudioProcessingStreamConfig(SAMPLE_RATE, 1);
 
-    // ── Async inference ───────────────────────────────────────────────────────
-    private final RingBuffer    inputRing  = new RingBuffer(FRAME_SIZE * 16);
-    private final RingBuffer    outputRing = new RingBuffer(FRAME_SIZE * 16);
-    private final AtomicBoolean running    = new AtomicBoolean(false);
-    private Thread inferenceThread;
+    // ── Reused buffers (pipeline thread only) ─────────────────────────────────
+    /** Denoised previous frame — what the next call returns. Silence until the first frame. */
+    private short[] delayed = new short[FRAME_SIZE];
+    private short[] scratch = new short[FRAME_SIZE];
+    private final short[] half   = new short[RNNOISE_FRAME];
+    private final byte[]  apmIn  = new byte[HALF_BYTES];
+    private final byte[]  apmOut = new byte[HALF_BYTES];
 
-    // Holds the most-recent valid NS output frame (float, length FRAME_SIZE).
-    // Used as a fallback when the inference thread hasn't produced a new result yet,
-    // so raw (unfiltered) audio never reaches VAD — which would let clicks through.
-    private float[] lastNsOutput = new float[FRAME_SIZE]; // zeros until first result
-
-    private volatile boolean enabled      = true;
-    private volatile boolean useRNNoise   = true;
+    private volatile boolean enabled       = true;
     private volatile boolean rnnoiseFailed = false;
 
     /** Human-readable status shown in settings UI. */
@@ -61,7 +59,6 @@ public class NoiseSuppressor implements AutoCloseable {
         this.enabled = enabled;
         initFallbackApm();
         tryLoadRNNoise();
-        startInferenceThread();
     }
 
     // ── Initialization ────────────────────────────────────────────────────────
@@ -94,45 +91,22 @@ public class NoiseSuppressor implements AutoCloseable {
         }
     }
 
-    private void startInferenceThread() {
-        running.set(true);
-        inferenceThread = new Thread(this::inferenceLoop, "komm-ns-inference");
-        inferenceThread.setDaemon(true);
-        inferenceThread.setPriority(Thread.NORM_PRIORITY);
-        inferenceThread.start();
-    }
-
     // ── Public API ────────────────────────────────────────────────────────────
 
     /**
-     * Submit a 960-sample (20 ms @ 48 kHz) frame for noise suppression.
-     * Non-blocking: writes to input ring, reads last processed output.
-     * Introduces ~1 frame (20 ms) startup latency, then runs in steady state.
+     * Noise-suppresses a 960-sample (20 ms @ 48 kHz) frame. {@code output} receives the
+     * denoised previous frame (see class comment). Pipeline thread only.
      */
     public void processFrame(short[] input, short[] output) {
         if (!enabled) {
             System.arraycopy(input, 0, output, 0, input.length);
             return;
         }
-
-        inputRing.write(AudioConverter.shortToFloat(input));
-
-        float[] processed = new float[FRAME_SIZE];
-        int read = outputRing.read(processed, 0, FRAME_SIZE);
-        if (read < FRAME_SIZE) {
-            // Inference hasn't caught up yet (startup lag or GC pause).
-            // NEVER fall back to raw input: a loud click would bypass NS and
-            // reach VAD unfiltered, potentially leaking it into the stream.
-            // Hold the last valid NS output instead — a 20 ms audio "hold" is
-            // inaudible whereas an unfiltered click is clearly audible.
-            short[] s = AudioConverter.floatToShort(lastNsOutput);
-            System.arraycopy(s, 0, output, 0, s.length);
-        } else {
-            // Cache this frame so the next catch-up fallback uses clean audio.
-            System.arraycopy(processed, 0, lastNsOutput, 0, FRAME_SIZE);
-            short[] s = AudioConverter.floatToShort(processed);
-            System.arraycopy(s, 0, output, 0, s.length);
-        }
+        System.arraycopy(delayed, 0, output, 0, FRAME_SIZE);
+        denoise(input, scratch);
+        short[] t = delayed;
+        delayed = scratch;
+        scratch = t;
     }
 
     public void setEnabled(boolean enabled) {
@@ -153,79 +127,36 @@ public class NoiseSuppressor implements AutoCloseable {
     public boolean isEnabled()       { return enabled; }
     public boolean isRNNoiseActive() { return rnnoiseLoaded && !rnnoiseFailed; }
 
-    // ── Inference loop ────────────────────────────────────────────────────────
+    // ── Denoising ─────────────────────────────────────────────────────────────
 
-    private void inferenceLoop() {
-        float[] frameBuf = new float[FRAME_SIZE];
-        while (running.get()) {
-            try {
-                int read = inputRing.readBlocking(frameBuf, 0, FRAME_SIZE, 100);
-                if (read < FRAME_SIZE) continue;
-
-                float[] processed = isRNNoiseActive()
-                        ? runRNNoise(frameBuf)
-                        : runWebRtcNs(frameBuf);
-                outputRing.write(processed);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (Exception e) {
-                log.error("[NS] Inference loop error: {}", e.getMessage(), e);
-                outputRing.write(frameBuf);
-            }
-        }
-    }
-
-    private float[] runRNNoise(float[] frame) {
-        short[] pcm = AudioConverter.floatToShort(frame);
-
-        short[] half0 = new short[RNNOISE_FRAME];
-        short[] half1 = new short[RNNOISE_FRAME];
-        System.arraycopy(pcm, 0,            half0, 0, RNNOISE_FRAME);
-        System.arraycopy(pcm, RNNOISE_FRAME, half1, 0, RNNOISE_FRAME);
-
-        denoiser.denoiseInPlace(half0);
-        denoiser.denoiseInPlace(half1);
-
-        short[] out = new short[FRAME_SIZE];
-        System.arraycopy(half0, 0, out, 0,             RNNOISE_FRAME);
-        System.arraycopy(half1, 0, out, RNNOISE_FRAME, RNNOISE_FRAME);
-        return AudioConverter.shortToFloat(out);
-    }
-
-    private float[] runWebRtcNs(float[] frame) {
-        if (fallbackApm == null) return frame;
+    private void denoise(short[] in, short[] out) {
         try {
-            byte[] bytes  = AudioConverter.shortToBytes(AudioConverter.floatToShort(frame));
-            byte[] result = new byte[bytes.length];
-
-            byte[] half0 = new byte[HALF_BYTES], half1 = new byte[HALF_BYTES];
-            byte[] out0  = new byte[HALF_BYTES], out1  = new byte[HALF_BYTES];
-            System.arraycopy(bytes, 0,          half0, 0, HALF_BYTES);
-            System.arraycopy(bytes, HALF_BYTES, half1, 0, HALF_BYTES);
-
-            fallbackApm.processStream(half0, streamCfg, streamCfg, out0);
-            fallbackApm.processStream(half1, streamCfg, streamCfg, out1);
-
-            System.arraycopy(out0, 0, result, 0,          HALF_BYTES);
-            System.arraycopy(out1, 0, result, HALF_BYTES, HALF_BYTES);
-
-            return AudioConverter.shortToFloat(AudioConverter.bytesToShort(result));
+            if (isRNNoiseActive()) {
+                for (int off = 0; off < FRAME_SIZE; off += RNNOISE_FRAME) {
+                    System.arraycopy(in, off, half, 0, RNNOISE_FRAME);
+                    denoiser.denoiseInPlace(half);
+                    System.arraycopy(half, 0, out, off, RNNOISE_FRAME);
+                }
+            } else if (fallbackApm != null) {
+                for (int off = 0; off < FRAME_SIZE; off += RNNOISE_FRAME) {
+                    AudioConverter.shortToBytes(in, off, RNNOISE_FRAME, apmIn);
+                    fallbackApm.processStream(apmIn, streamCfg, streamCfg, apmOut);
+                    AudioConverter.bytesToShort(apmOut, out, off);
+                }
+            } else {
+                System.arraycopy(in, 0, out, 0, FRAME_SIZE);
+            }
         } catch (Exception e) {
-            log.warn("[NS] WebRTC NS fallback error: {}", e.getMessage());
-            return frame;
+            log.error("[NS] Denoise error: {}", e.getMessage(), e);
+            System.arraycopy(in, 0, out, 0, FRAME_SIZE);
         }
     }
 
     // ── Cleanup ───────────────────────────────────────────────────────────────
 
+    /** Call only after the pipeline thread has stopped (UserAudioPipeline.close does). */
     @Override
     public void close() {
-        running.set(false);
-        if (inferenceThread != null) {
-            inferenceThread.interrupt();
-            try { inferenceThread.join(2000); } catch (InterruptedException ignored) {}
-        }
         if (denoiser != null) {
             try { denoiser.close(); } catch (Exception ignored) {}
         }

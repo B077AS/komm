@@ -1,6 +1,6 @@
 package komm.update;
 
-import com.sun.jna.Platform;
+import komm.utils.OS;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
@@ -37,7 +37,7 @@ public final class AppsFeaturesVersionUpdater {
     /** Best-effort: never throws; failures only log at debug. */
     public static void updateIfInstalled() {
         String version = System.getenv("JPACK_VERSION");
-        if (!Platform.isWindows() || version == null || version.isBlank()) return;
+        if (!OS.isWindows() || version == null || version.isBlank()) return;
         try {
             if (run("query", UNINSTALL_KEY, "/v", "DisplayVersion") != 0) {
                 log.debug("No Inno Setup uninstall entry found; not an installed copy, skipping DisplayVersion update");

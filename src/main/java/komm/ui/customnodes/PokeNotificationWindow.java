@@ -25,7 +25,7 @@ import komm.ui.avatar.AvatarCache;
 import komm.ui.avatar.AvatarColor;
 import komm.ui.utils.WindowChrome;
 
-import static com.sun.jna.Platform.isWindows;
+import static komm.utils.OS.isWindows;
 
 import java.io.ByteArrayInputStream;
 import java.util.UUID;

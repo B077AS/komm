@@ -242,7 +242,7 @@ public class InfoUserTab implements UserSettingsTab {
                 }
             } catch (Exception ignored) {}
             try {
-                ProcessBuilder pb = com.sun.jna.Platform.isWindows()
+                ProcessBuilder pb = komm.utils.OS.isWindows()
                         ? new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url)
                         : new ProcessBuilder("xdg-open", url);
                 pb.start();

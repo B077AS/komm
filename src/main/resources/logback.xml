@@ -33,7 +33,6 @@
 
     <!-- Silence noisy third-party libs -->
     <logger name="dev.onvoid.webrtc" level="WARN" />
-    <logger name="org.glassfish.tyrus" level="WARN" />
 
     <!-- Root -->
     <root level="INFO">

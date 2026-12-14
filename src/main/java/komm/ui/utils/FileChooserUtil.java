@@ -32,7 +32,7 @@ import java.util.List;
 public class FileChooserUtil {
 
     // Fully qualified to avoid clashing with the javafx.application.Platform import above.
-    private static final boolean IS_LINUX = com.sun.jna.Platform.isLinux();
+    private static final boolean IS_LINUX = komm.utils.OS.isLinux();
 
     public static File showOpenDialog(FileChooser chooser, Window owner) {
         boolean wasMaximized = capture();

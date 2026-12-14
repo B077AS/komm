@@ -9,9 +9,6 @@ import org.kordamp.ikonli.materialdesign2.MaterialDesignU;
 import atlantafx.base.theme.Styles;
 import io.github.b077as.emojifx.Emoji;
 import io.github.b077as.emojifx.util.TextUtils;
-import javafx.animation.Animation;
-import javafx.animation.PauseTransition;
-import javafx.animation.SequentialTransition;
 import javafx.application.Platform;
 import javafx.beans.property.*;
 import javafx.css.PseudoClass;
@@ -45,6 +42,7 @@ import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 import javafx.util.Duration;
 import komm.ui.mention.Mentions;
+import komm.ui.utils.CaretBlinker;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignE;
 
@@ -149,7 +147,7 @@ public class EmojiTextArea extends HBox {
     private Button pickerButton;
     private final boolean showPickerButton;
 
-    private SequentialTransition blinkAnim;
+    private CaretBlinker blinkAnim;
 
     private Runnable onLayoutReady;
 
@@ -253,12 +251,8 @@ public class EmojiTextArea extends HBox {
             getChildren().add(pickerButton);
         }
 
-        PauseTransition on = new PauseTransition(Duration.millis(530));
-        PauseTransition off = new PauseTransition(Duration.millis(470));
-        on.setOnFinished(e -> caretRect.setVisible(false));
-        off.setOnFinished(e -> caretRect.setVisible(true));
-        blinkAnim = new SequentialTransition(on, off);
-        blinkAnim.setCycleCount(Animation.INDEFINITE);
+        // Not a PauseTransition loop: a playing animation keeps JavaFX pulsing every frame.
+        blinkAnim = new CaretBlinker(caretRect, 530, 470);
 
         layerStack.focusedProperty().addListener((obs, was, now) -> {
             pseudoClassStateChanged(FOCUSED_PC, now);
