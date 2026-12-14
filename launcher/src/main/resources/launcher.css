@@ -59,16 +59,9 @@
     -fx-padding: 0;
 }
 
-/* The client theme gives every .button its notched skin (a client-only class); the launcher
-   uses the plain JavaFX skin with no border. */
-.button {
-    -fx-skin: "javafx.scene.control.skin.ButtonSkin";
-}
-
 /* Frameless-window close button: flat like the client's title-bar buttons — none of the
-   theme's .button border/notch, just an accent wash on hover. */
+   theme's .button border, just an accent wash on hover. */
 .button.launcher-window-button {
-    -fx-skin: "javafx.scene.control.skin.ButtonSkin";
     -fx-background-color: transparent;
     -fx-background-insets: 0;
     -fx-background-radius: 3;

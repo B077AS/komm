@@ -666,19 +666,15 @@ public class UserExceptionsChannelTab implements ChannelSettingsTab {
         name.setStyle("-fx-font-size: 12px;");
         Tooltip.install(name, new Tooltip(perm.getDescription()));
 
-        Button inheritBtn = buildSegmentBtn("Inherit", OverrideState.INHERIT, currentState);
-        Button allowBtn   = buildSegmentBtn("Allow",   OverrideState.ALLOW,   currentState);
-        Button denyBtn    = buildSegmentBtn("Deny",    OverrideState.DENY,    currentState);
-
-        inheritBtn.setStyle(inheritBtn.getStyle() + "-fx-background-radius: 2 0 0 2; -fx-border-radius: 2 0 0 2;");
-        allowBtn.setStyle(allowBtn.getStyle()     + "-fx-background-radius: 0; -fx-border-radius: 0; -fx-border-left-width: 0;");
-        denyBtn.setStyle(denyBtn.getStyle()       + "-fx-background-radius: 0 2 2 0; -fx-border-radius: 0 2 2 0; -fx-border-left-width: 0;");
+        Button inheritBtn = PermissionsChannelTab.buildSegmentBtn("Inherit", OverrideState.INHERIT, currentState);
+        Button allowBtn   = PermissionsChannelTab.buildSegmentBtn("Allow",   OverrideState.ALLOW,   currentState);
+        Button denyBtn    = PermissionsChannelTab.buildSegmentBtn("Deny",    OverrideState.DENY,    currentState);
 
         inheritBtn.setOnAction(e -> applyUserExcOverride(uid, perm, OverrideState.INHERIT));
         allowBtn.setOnAction(e   -> applyUserExcOverride(uid, perm, OverrideState.ALLOW));
         denyBtn.setOnAction(e    -> applyUserExcOverride(uid, perm, OverrideState.DENY));
 
-        HBox segmented = new HBox(0, inheritBtn, allowBtn, denyBtn);
+        HBox segmented = new HBox(6, inheritBtn, allowBtn, denyBtn);
         segmented.setAlignment(Pos.CENTER_RIGHT);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -686,23 +682,6 @@ public class UserExceptionsChannelTab implements ChannelSettingsTab {
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(6, 4, 6, 4));
         return row;
-    }
-
-    private Button buildSegmentBtn(String label, OverrideState btnState, OverrideState currentState) {
-        Button btn = new Button(label);
-        btn.setFocusTraversable(false);
-        btn.getStyleClass().add(Styles.SMALL);
-        if (btnState == currentState) {
-            switch (btnState) {
-                case ALLOW -> btn.getStyleClass().add(Styles.SUCCESS);
-                case DENY -> btn.getStyleClass().add(Styles.DANGER);
-                case INHERIT -> btn.getStyleClass().add(Styles.ACCENT);
-            }
-        } else {
-            btn.getStyleClass().add(Styles.FLAT);
-            btn.setStyle("-fx-opacity: 0.60;");
-        }
-        return btn;
     }
 
     private void applyUserExcOverride(UUID uid, Permission perm, OverrideState newState) {

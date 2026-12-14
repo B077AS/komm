@@ -176,21 +176,9 @@ public class SearchResultsPanel extends VBox {
             chips.setAlignment(Pos.CENTER);
             chips.setPadding(new Insets(6, 0, 0, 0));
             for (SearchQuery.Filter f : query.filters()) {
-                Button chip = new Button(f.chipText(), IconColorUtil.colored(Feather.X, "-color-fg-default", 11));
-                chip.setContentDisplay(javafx.scene.control.ContentDisplay.RIGHT);
-                chip.setFocusTraversable(false);
-                chip.setStyle("""
-                        -fx-background-color: -color-accent-muted;
-                        -fx-background-radius: 3px;
-                        -fx-text-fill: -color-fg-default;
-                        -fx-font-size: 12px;
-                        -fx-padding: 3 6 3 8;
-                        -fx-cursor: hand;
-                        """);
-                chip.setOnAction(e -> {
+                chips.getChildren().add(SearchPalette.filterChip(f, () -> {
                     if (onRemoveFilter != null) onRemoveFilter.accept(f);
-                });
-                chips.getChildren().add(chip);
+                }));
             }
             box.getChildren().add(chips);
         }
@@ -346,7 +334,7 @@ public class SearchResultsPanel extends VBox {
                 line.setAlignment(Pos.TOP_LEFT);
                 out.add(line);
                 int voters = m.getPoll() != null ? m.getPoll().getTotalVoters() : 0;
-                out.add(meta("Poll · " + voters + (voters == 1 ? " voter" : " voters")));
+                out.add(meta("Poll  |  " + voters + (voters == 1 ? " voter" : " voters")));
             }
             case GIF -> out.add(kindTag(Feather.FILM, "GIF"));
             case URL_IMAGE -> out.add(kindTag(Feather.IMAGE, "Image"));
@@ -521,7 +509,7 @@ public class SearchResultsPanel extends VBox {
         pager.setManaged(v);
     }
 
-    /** ‹ 1 … 4 [5] 6 … 12 › — the first, the last, and the pages next to the current one. */
+    /** < 1 … 4 [5] 6 … 12 > — the first, the last, and the pages next to the current one. */
     private void buildPager(int page, long total, int pageSize) {
         int pages = (int) Math.min((total + pageSize - 1) / pageSize, MAX_RESULTS / pageSize);
         pager.getChildren().clear();
@@ -529,7 +517,7 @@ public class SearchResultsPanel extends VBox {
             setPagerVisible(false);
             return;
         }
-        pager.getChildren().add(pageButton("‹", page - 1, page > 0, false));
+        pager.getChildren().add(arrowButton(Feather.CHEVRON_LEFT, "Previous page", page - 1, page > 0));
         int prev = -1;
         for (int p = 0; p < pages; p++) {
             boolean show = p == 0 || p == pages - 1 || Math.abs(p - page) <= 1;
@@ -542,8 +530,16 @@ public class SearchResultsPanel extends VBox {
             pager.getChildren().add(pageButton(String.valueOf(p + 1), p, true, p == page));
             prev = p;
         }
-        pager.getChildren().add(pageButton("›", page + 1, page < pages - 1, false));
+        pager.getChildren().add(arrowButton(Feather.CHEVRON_RIGHT, "Next page", page + 1, page < pages - 1));
         setPagerVisible(true);
+    }
+
+    /** A real icon: the ‹ › characters have no glyph in the app's font. */
+    private Button arrowButton(Ikon icon, String name, int target, boolean enabled) {
+        Button b = pageButton(null, target, enabled, false);
+        b.setGraphic(IconColorUtil.colored(icon, "-color-fg-default", 14));
+        b.setAccessibleText(name);
+        return b;
     }
 
     private Button pageButton(String text, int target, boolean enabled, boolean current) {

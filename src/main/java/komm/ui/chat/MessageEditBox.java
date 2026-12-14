@@ -46,6 +46,7 @@ public class MessageEditBox extends VBox {
 
     public MessageEditBox(String initialText, boolean hasAttachment) {
         editArea = new EmojiTextArea(false);
+        editArea.setFocusGroup(this);
         editArea.setMaxLength(2000);
         editArea.setText(initialText);
 
@@ -78,7 +79,7 @@ public class MessageEditBox extends VBox {
         editRow.setPadding(new Insets(4, 6, 4, 6));
         HBox.setHgrow(editArea, Priority.ALWAYS);
 
-        Label hint = new Label("Enter to save  •  Esc to cancel");
+        Label hint = new Label("Enter to save  |  Esc to cancel");
         hint.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-fg-subtle;");
         HBox hintRow = new HBox(hint);
         hintRow.setPadding(new Insets(0, 6, 4, 8));

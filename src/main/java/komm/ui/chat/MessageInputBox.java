@@ -241,6 +241,7 @@ public class MessageInputBox extends VBox {
 
     private HBox buildInputRow() {
         emojiArea = new EmojiTextArea(true);
+        emojiArea.setFocusGroup(this);
         emojiArea.setMaxLength(2000);
         emojiArea.setPromptText("Message");
         HBox.setHgrow(emojiArea, Priority.ALWAYS);
@@ -305,7 +306,7 @@ public class MessageInputBox extends VBox {
         attachButton.setOnAction(e -> openFileChooser(attachButton));
 
         // ── "+" button: menu with code message / poll ─────────────────────────
-        Button plusButton = new Button(null, new FontIcon(MaterialDesignP.PLUS_CIRCLE_OUTLINE));
+        Button plusButton = new Button(null, new FontIcon(MaterialDesignP.PLUS));
         plusButton.setFocusTraversable(false);
         plusButton.getStyleClass().addAll(Styles.BUTTON_ICON, Styles.FLAT);
         plusButton.setTooltip(new Tooltip("More"));

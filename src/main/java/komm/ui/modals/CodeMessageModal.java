@@ -86,7 +86,7 @@ public class CodeMessageModal extends VBox {
 
         Label title = new Label(editMode ? "Edit code" : "Code message");
         title.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
-        Label subtitle = new Label("Up to " + MAX_LENGTH + " characters · syntax highlighted");
+        Label subtitle = new Label("Up to " + MAX_LENGTH + " characters  |  syntax highlighted");
         subtitle.setStyle("-fx-font-size: 11.5px; -fx-text-fill: -color-fg-muted;");
         VBox titleBox = new VBox(1, title, subtitle);
         titleBox.setAlignment(Pos.CENTER_LEFT);

@@ -37,6 +37,8 @@ public final class AvatarArt {
 
     private static final double CANVAS = 100;
     private static final double SOFT_OPACITY = 0.62;
+    /** Dark ink looks see-through at the normal soft opacity. */
+    private static final double INK_SOFT_OPACITY = 0.8;
     private static final double BACKDROP_OPACITY = 0.13;
 
     private AvatarArt() {}
@@ -103,7 +105,7 @@ public final class AvatarArt {
                 if (shape.getFill() == null) shape.setStroke(paint);
                 else shape.setFill(paint);
                 // Main and cut layers stay opaque, so a faded layer underneath never shines through them.
-                if (layer.role() == AvatarSymbol.Role.SOFT) shape.setOpacity(SOFT_OPACITY);
+                if (layer.role() == AvatarSymbol.Role.SOFT) shape.setOpacity(design.tone() == AvatarDesign.Tone.INK ? INK_SOFT_OPACITY : SOFT_OPACITY);
                 art.getChildren().add(shape);
             }
         }

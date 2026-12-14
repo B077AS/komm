@@ -67,7 +67,7 @@ public class MicActivityMeter extends VBox {
         HBox statusRow = new HBox(6, statusDot, statusLabel);
         statusRow.setAlignment(Pos.CENTER_LEFT);
 
-        HBox header = new HBox(8, caption, spacer, dbValueLabel, new Label("  ·  "), statusRow);
+        HBox header = new HBox(8, caption, spacer, dbValueLabel, new Label("  |  "), statusRow);
         header.setAlignment(Pos.CENTER_LEFT);
 
         levelCanvas.widthProperty().bind(header.widthProperty());

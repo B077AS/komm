@@ -467,6 +467,7 @@ public class SoundboardPopup extends Popup {
         Button stop = new Button("Stop", new FontIcon(MaterialDesignS.STOP));
         stop.getStyleClass().addAll(Styles.ACCENT, Styles.SMALL);
         stop.setFocusTraversable(false);
+        stop.setMinWidth(Region.USE_PREF_SIZE);   // or the long description squeezes it to "..."
         stop.setOnAction(e -> {
             App.getServices().installation().getWsClient().send(WsMessageType.SOUNDBOARD_STOP, Map.of());
             if (App.getUser() != null) App.getWebrtcRoomClient().stopSoundboardsBy(App.getUser().getUserId());
@@ -575,7 +576,6 @@ public class SoundboardPopup extends Popup {
         slot.setMaxSize(SLOT_W, SLOT_H);
         slot.getStyleClass().add("soundboard-slot");
         slot.setFocusTraversable(false);
-        NotchShape.apply(slot);
 
         if (!playable) {
             slot.setOpacity(0.45);

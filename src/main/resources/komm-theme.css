@@ -171,18 +171,18 @@
 
 /*@replace .button #0*/
 .button {
-	-color-button-bg: -color-bg-subtle;
+	-color-button-bg: transparent;
 	-color-button-fg: -color-fg-default;
-	-color-button-border: -color-border-default;
-	-color-button-bg-hover: -color-base-5;
+	-color-button-border: -color-border-subtle;
+	-color-button-bg-hover: -color-overlay-3;
 	-color-button-fg-hover: -color-button-fg;
-	-color-button-border-hover: -color-button-border;
+	-color-button-border-hover: -color-border-default;
 	-color-button-bg-focused: -color-button-bg;
 	-color-button-fg-focused: -color-button-fg;
 	-color-button-border-focused: -color-accent-emphasis;
-	-color-button-bg-pressed: -color-bg-subtle;
+	-color-button-bg-pressed: -color-overlay-4;
 	-color-button-fg-pressed: -color-button-fg;
-	-color-button-border-pressed: transparent;
+	-color-button-border-pressed: -color-border-default;
 	-color-button-shadow: -color-shadow-default;
 	-fx-background-color: -color-button-bg;
 	-fx-background-insets: 0;
@@ -195,14 +195,14 @@
 	-fx-alignment: CENTER;
 	-fx-padding: 8px 12px 8px 12px;
 	-fx-cursor: hand;
-	-fx-skin: "komm.ui.customnodes.NotchedButtonSkin";
+	-fx-font-size: 12px;
+	-fx-font-weight: bold;
 }
 
 /*@replace .button.button-icon #0*/
 .button.button-icon {
 	-fx-padding: 8px;
 	-fx-content-display: graphic-only;
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 }
 
 /*@replace .button.button-circle #0*/
@@ -211,12 +211,10 @@
 	-fx-padding: 5px;
 	-fx-content-display: graphic-only;
 	-fx-effect: none;
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 }
 
 /*@replace .button.left-pill #0*/
 .button.left-pill {
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 	-fx-background-radius: 3px 0 0 3px, 2px 0 0 2px;
 	-fx-background-insets: 0, 1px 0 1px 1px;
 	-fx-effect: none;
@@ -224,7 +222,6 @@
 
 /*@replace .button.center-pill #0*/
 .button.center-pill {
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 	-fx-background-radius: 0;
 	-fx-background-insets: 0, 1px 0 1px 0;
 	-fx-effect: none;
@@ -232,7 +229,6 @@
 
 /*@replace .button.right-pill #0*/
 .button.right-pill {
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 	-fx-background-radius: 0 3px 3px 0, 0 2px 2px 0;
 	-fx-background-insets: 0, 1px 1px 1px 0;
 	-fx-effect: none;
@@ -243,7 +239,6 @@
 	-fx-background-color: -color-button-bg-hover;
 	-fx-border-color: -color-button-border-hover;
 	-fx-text-fill: -color-button-fg-hover;
-	-fx-opacity: 0.7;
 }
 
 /*@replace .button:hover:focused #0*/
@@ -268,7 +263,6 @@
 
 /*@replace .button.success #0*/
 .button.success {
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 	-color-button-bg: -color-success-emphasis;
 	-color-button-fg: -color-fg-emphasis;
 	-color-button-border: -color-success-emphasis;
@@ -285,7 +279,6 @@
 
 /*@replace .button.danger #0*/
 .button.danger {
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 	-color-button-bg: -color-danger-emphasis;
 	-color-button-fg: -color-fg-emphasis;
 	-color-button-border: -color-danger-emphasis;
@@ -302,7 +295,6 @@
 
 /*@replace .button.flat #0*/
 .button.flat {
-	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
 	-color-button-bg: transparent;
 	-color-button-fg: -color-fg-default;
 	-color-button-border: transparent;
@@ -316,14 +308,56 @@
 	-color-button-fg-pressed: -color-button-fg;
 	-color-button-border-pressed: transparent;
 	-fx-effect: none;
+	-fx-font-size: 1em;
+	-fx-font-weight: normal;
 }
 
 /*@replace .button.flat:hover #0*/
 .button.flat:hover {
 	-fx-underline: false;
-	-fx-background-color: -color-base-6;
+	-fx-background-color: derive(-color-bg-middle, 18%); /* same as the dock */
 	-fx-border-color: transparent;
 }
+
+/* Primary buttons look like a selected chip: accent tint and outline, no solid fill. */
+/*@replace .button:default, .button.accent #0*/
+.button:default, .button.accent {
+	-color-button-bg: -color-accent-subtle;
+	-color-button-fg: -color-accent-fg;
+	-color-button-border: -color-accent-emphasis;
+	-color-button-bg-hover: -color-accent-muted;
+	-color-button-fg-hover: -color-accent-fg;
+	-color-button-border-hover: -color-accent-emphasis;
+	-color-button-bg-focused: -color-accent-subtle;
+	-color-button-fg-focused: -color-accent-fg;
+	-color-button-border-focused: -color-accent-emphasis;
+	-color-button-bg-pressed: -color-accent-subtle;
+	-color-button-fg-pressed: -color-accent-fg;
+	-color-button-border-pressed: -color-accent-emphasis;
+}
+
+/*@replace .button.small #0*/
+.button.small {
+	-fx-padding: 5px 14px 5px 14px;
+	-fx-font-size: 12px;
+}
+
+/*@after .button.small #0*/
+.button.flat.small {
+	-fx-padding: 5.7px 8.6px 5.7px 8.6px;
+	-fx-font-size: 0.8em;
+}
+
+/* Solid buttons have no hover colour of their own, so they dim instead. */
+/*@after .button.small #0*/
+.button.success:hover, .button.danger:hover {
+	-fx-opacity: 0.7;
+}
+
+/* Outlined buttons are no different from the others (same look, same hover). */
+/*@remove .button.button-outlined #0*/
+
+/*@remove .button:default.button-outlined, .button.accent.button-outlined #0*/
 
 /*@replace .check-box #0*/
 .check-box {
@@ -2337,9 +2371,9 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 
 /*@after .tooltip #0*/
 .soundboard-slot {
-	-fx-background-color: -color-bg-subtle;
+	-fx-background-color: transparent;
 	-fx-background-radius: 3px;
-	-fx-border-color: -color-border-default;
+	-fx-border-color: -color-border-subtle;
 	-fx-border-width: 1px;
 	-fx-border-radius: 3px;
 	-fx-font-size: 11px;
@@ -2349,8 +2383,9 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 
 /*@after .tooltip #0*/
 .soundboard-slot:hover {
-	-fx-background-color: -color-bg-inset;
-	-fx-border-color: -color-accent-emphasis;
+	-fx-background-color: -color-overlay-3;
+	-fx-border-color: -color-border-default;
+	-fx-opacity: 1;
 }
 
 /*@after .tooltip #0*/
@@ -2362,17 +2397,18 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 /*@after .tooltip #0*/
 .soundboard-slot-empty {
 	-fx-background-color: transparent;
+	-fx-border-color: -color-border-default;
 	-fx-border-style: segments(4, 4) line-cap round;
 	-fx-text-fill: -color-fg-subtle;
 }
 
 /*@after .tooltip #0*/
 .soundboard-adv-card {
-	-fx-background-color: -color-bg-subtle;
-	-fx-background-radius: 6px;
-	-fx-border-color: -color-border-muted;
+	-fx-background-color: transparent;
+	-fx-background-radius: 3px;
+	-fx-border-color: -color-border-subtle;
 	-fx-border-width: 1px;
-	-fx-border-radius: 6px;
+	-fx-border-radius: 3px;
 }
 
 /*@after .tooltip #0*/
@@ -2423,36 +2459,6 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 /*@after .tooltip #0*/
 .server-row.compact.drag-target {
 	-fx-background-color: -color-accent-subtle;
-}
-
-/*@after .tooltip #0*/
-.button.sidebar-action-btn {
-	-fx-background-color: -color-bg-subtle;
-}
-
-/*@after .tooltip #0*/
-.button.sidebar-action-btn:hover, .button.sidebar-action-btn:pressed {
-	-fx-background-color: -color-bg-middle;
-}
-
-/*@after .tooltip #0*/
-.button.sidebar-action-btn:hover, .button.sidebar-action-btn:pressed {
-	-fx-text-fill: -color-fg-default;
-}
-
-/*@after .tooltip #0*/
-.button.sidebar-action-btn:hover .ikonli-font-icon, .button.sidebar-action-btn:pressed .ikonli-font-icon {
-	-fx-icon-color: -color-fg-default;
-}
-
-/*@after .tooltip #0*/
-.button.sidebar-action-btn.accent:hover, .button.sidebar-action-btn.accent:pressed {
-	-fx-text-fill: -color-accent-fg;
-}
-
-/*@after .tooltip #0*/
-.button.sidebar-action-btn.accent:hover .ikonli-font-icon, .button.sidebar-action-btn.accent:pressed .ikonli-font-icon {
-	-fx-icon-color: -color-accent-fg;
 }
 
 /*@remove .combo-box.small>.list-cell #0*/
@@ -2597,25 +2603,6 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 
 /*@remove .selectable-text .context-menu .menu-item #0*/
 
-/* Channel icon tile (create/edit channel modal: identity row + sidebar block) */
-.channel-tile {
-	-fx-background-color: -color-accent-subtle;
-	-fx-background-radius: 8px;
-	-fx-border-color: -color-accent-muted;
-	-fx-border-radius: 8px;
-	-fx-border-width: 1px;
-	-fx-alignment: center;
-}
-
-.channel-tile .ikonli-font-icon {
-	-fx-icon-color: -color-accent-fg;
-	-fx-fill: -color-accent-fg;
-}
-
-.channel-tile.large .ikonli-font-icon {
-	-fx-icon-size: 30px;
-}
-
 /* ── Preset avatars: picker tiles, chips and swatches ───────────────────── */
 .button.avatar-tile, .button.avatar-chip, .button.avatar-swatch {
 	-fx-skin: "javafx.scene.control.skin.ButtonSkin";
@@ -2671,4 +2658,154 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 
 .button.avatar-swatch:selected {
 	-fx-border-color: -color-fg-default;
+}
+
+/* Inherit / Allow / Deny in the channel permission tabs: three equal chips, the current one tinted. */
+.button.perm-choice {
+	-fx-min-width: 64px;
+	-fx-pref-width: 64px;
+	-fx-padding: 5px 0 5px 0;
+	-color-button-fg: -color-fg-muted;
+	-color-button-fg-hover: -color-fg-default;
+	-color-button-fg-focused: -color-fg-muted;
+}
+
+.button.perm-choice.inherit {
+	-color-button-bg: -color-accent-subtle;
+	-color-button-fg: -color-accent-fg;
+	-color-button-border: -color-accent-emphasis;
+	-color-button-bg-hover: -color-accent-subtle;
+	-color-button-fg-hover: -color-accent-fg;
+	-color-button-border-hover: -color-accent-emphasis;
+	-color-button-bg-focused: -color-accent-subtle;
+	-color-button-fg-focused: -color-accent-fg;
+	-color-button-border-focused: -color-accent-emphasis;
+}
+
+.button.perm-choice.allow {
+	-color-button-bg: -color-success-subtle;
+	-color-button-fg: -color-success-fg;
+	-color-button-border: -color-success-emphasis;
+	-color-button-bg-hover: -color-success-subtle;
+	-color-button-fg-hover: -color-success-fg;
+	-color-button-border-hover: -color-success-emphasis;
+	-color-button-bg-focused: -color-success-subtle;
+	-color-button-fg-focused: -color-success-fg;
+	-color-button-border-focused: -color-success-emphasis;
+}
+
+.button.perm-choice.deny {
+	-color-button-bg: -color-danger-subtle;
+	-color-button-fg: -color-danger-fg;
+	-color-button-border: -color-danger-emphasis;
+	-color-button-bg-hover: -color-danger-subtle;
+	-color-button-fg-hover: -color-danger-fg;
+	-color-button-border-hover: -color-danger-emphasis;
+	-color-button-bg-focused: -color-danger-subtle;
+	-color-button-fg-focused: -color-danger-fg;
+	-color-button-border-focused: -color-danger-emphasis;
+}
+
+/* Channel icon: the button beside the name field, and its picker popover. */
+.button.icon-picker-tile {
+	-fx-padding: 0;
+	-color-button-bg: transparent;
+	-color-button-fg: -color-accent-fg;
+	-color-button-border: -color-accent-emphasis;
+	-color-button-bg-hover: -color-overlay-3;
+	-color-button-fg-hover: -color-accent-fg;
+	-color-button-border-hover: -color-accent-emphasis;
+	-color-button-bg-focused: transparent;
+	-color-button-fg-focused: -color-accent-fg;
+	-color-button-border-focused: -color-accent-emphasis;
+}
+
+.button.icon-picker-tile .tile-glyph { -fx-icon-size: 20px; }
+
+.icon-popover {
+	-fx-background-color: -color-bg-elevated;
+	-fx-background-radius: 3px;
+	-fx-border-color: -color-border-default;
+	-fx-border-radius: 3px;
+	-fx-border-width: 1px;
+	-fx-padding: 12px;
+	-fx-effect: dropshadow(gaussian, -color-card-shadow, 24, 0, 0, 8);
+}
+
+.button.icon-choice {
+	-fx-padding: 0;
+	-color-button-fg: -color-fg-muted;
+	-color-button-border: transparent;
+	-color-button-fg-hover: -color-fg-default;
+	-color-button-fg-focused: -color-fg-muted;
+	-color-button-border-focused: transparent;
+}
+
+.button.icon-choice .ikonli-font-icon { -fx-icon-size: 18px; }
+
+.button.icon-choice:selected {
+	-color-button-bg: -color-accent-subtle;
+	-color-button-fg: -color-accent-fg;
+	-color-button-border: -color-accent-emphasis;
+	-color-button-bg-hover: -color-accent-subtle;
+	-color-button-fg-hover: -color-accent-fg;
+	-color-button-border-hover: -color-accent-emphasis;
+	-color-button-bg-focused: -color-accent-subtle;
+	-color-button-fg-focused: -color-accent-fg;
+	-color-button-border-focused: -color-accent-emphasis;
+}
+
+/* One-of-several choices (screen share quality): the chip, outlined in the accent colour when picked. */
+.toggle-button.choice-chip {
+	-fx-background-color: transparent;
+	-fx-background-insets: 0;
+	-fx-background-radius: 3px;
+	-fx-border-color: -color-border-subtle;
+	-fx-border-radius: 3px;
+	-fx-border-width: 1px;
+	-fx-text-fill: -color-fg-muted;
+	-fx-font-size: 12px;
+	-fx-font-weight: bold;
+	-fx-padding: 5px 14px 5px 14px;
+	-fx-effect: none;
+	-fx-cursor: hand;
+}
+
+.toggle-button.choice-chip:hover {
+	-fx-background-color: -color-overlay-3;
+	-fx-border-color: -color-border-default;
+	-fx-text-fill: -color-fg-default;
+}
+
+.toggle-button.choice-chip:selected {
+	-fx-background-color: transparent;
+	-fx-border-color: -color-accent-emphasis;
+	-fx-text-fill: -color-accent-fg;
+}
+
+/* Message search: a filter in use. Neutral like the other chips, with a quiet cross. */
+.button.search-chip {
+	-fx-padding: 3px 6px 3px 8px;
+	-color-button-border: -color-border-default;
+}
+
+.button.search-chip .search-chip-key {
+	-fx-font-size: 12px;
+	-fx-font-weight: normal;
+	-fx-text-fill: -color-fg-muted;
+}
+
+.button.search-chip .search-chip-value {
+	-fx-font-size: 12px;
+	-fx-font-weight: bold;
+	-fx-text-fill: -color-fg-default;
+}
+
+.button.search-chip .ikonli-font-icon {
+	-fx-icon-size: 12px;
+	-fx-icon-color: -color-fg-subtle;
+}
+
+.button.search-chip:hover .ikonli-font-icon {
+	-fx-icon-color: -color-fg-default;
 }
