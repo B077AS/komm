@@ -170,7 +170,7 @@ public class SearchPalette extends StackPane {
                 quickChip("has: file", () -> addChip(SearchQuery.has(SearchQuery.Has.FILE))),
                 quickChip("before:", () -> startFilter(SearchQuery.Kind.BEFORE)),
                 quickChip("after:", () -> startFilter(SearchQuery.Kind.AFTER)));
-        Label footer = new Label("Enter searches · results open in the right panel");
+        Label footer = new Label("Enter searches  |  results open in the right panel");
         footer.setStyle("-fx-font-size: 12px; -fx-text-fill: -color-fg-muted;");
         footer.setPadding(new Insets(0, 12, 10, 12));
 

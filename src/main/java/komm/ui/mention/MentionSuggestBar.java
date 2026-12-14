@@ -85,7 +85,7 @@ public class MentionSuggestBar extends VBox {
         countLabel.setStyle("-fx-font-size: 11px; -fx-text-fill: -color-fg-subtle;");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label hint = new Label("↑ ↓  ·  Tab / Enter to insert  ·  Esc");
+        Label hint = new Label("↑ ↓ to move  |  Tab / Enter to insert  |  Esc to close");
         hint.setStyle("-fx-font-size: 11px; -fx-text-fill: -color-fg-subtle;");
         HBox head = new HBox(8, header, countLabel, spacer, hint);
         head.setAlignment(Pos.CENTER_LEFT);

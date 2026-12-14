@@ -146,7 +146,7 @@ public class AvatarPreviewWidget extends VBox {
         previewWrapper.getChildren().addAll(placeholderSlot, avatarPreview);
 
         // ── Hint label ──
-        hintLabel = new Label("Scroll to zoom · Drag to reposition" );
+        hintLabel = new Label("Scroll to zoom  |  Drag to reposition" );
         hintLabel.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-fg-subtle;" );
         hintLabel.setVisible(false);
         hintLabel.setManaged(false);

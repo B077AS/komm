@@ -90,9 +90,9 @@ public class AttachmentDisplayBuilder {
         typeLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-fg-muted;");
         Label sizeLbl = new Label(formatSize(fileSize));
         sizeLbl.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-fg-muted;");
-        Label dot = new Label("·");
-        dot.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-fg-muted;");
-        meta.getChildren().addAll(typeLbl, dot, sizeLbl);
+        Label bar = new Label("|");
+        bar.setStyle("-fx-font-size: 10px; -fx-text-fill: -color-fg-subtle;");
+        meta.getChildren().addAll(typeLbl, bar, sizeLbl);
 
         info.getChildren().addAll(nameLbl, meta);
         HBox.setHgrow(info, Priority.ALWAYS);

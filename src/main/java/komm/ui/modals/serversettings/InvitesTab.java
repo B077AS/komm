@@ -41,7 +41,7 @@ import static komm.ui.modals.serversettings.ServerSettingsUi.sectionLabel;
 @Slf4j
 public class InvitesTab implements ServerSettingsTab {
 
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm");
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm");
 
     private final ServerSummary serverDetails;
     private final VBox pane;
@@ -192,7 +192,7 @@ public class InvitesTab implements ServerSettingsTab {
         String expiry = invite.getExpiresAt() != null
                 ? "Expires " + DATE_FMT.format(invite.getExpiresAt())
                 : "Never expires";
-        Label metaLbl = new Label(expiry + "  ·  " + invite.getUses() + " use" + (invite.getUses() == 1 ? "" : "s"));
+        Label metaLbl = new Label(expiry + "  |  " + invite.getUses() + " use" + (invite.getUses() == 1 ? "" : "s"));
         metaLbl.setStyle("-fx-font-size: 11px; -fx-text-fill: -color-fg-subtle;");
 
         VBox textBox = new VBox(2, topLine, metaLbl);
