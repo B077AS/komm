@@ -2782,3 +2782,30 @@ Add support for NO_HEADER tweak in tables .table-view.no-header>.column-header-b
 	-fx-border-color: -color-accent-emphasis;
 	-fx-text-fill: -color-accent-fg;
 }
+
+/* Message search: a filter in use. Neutral like the other chips, with a quiet cross. */
+.button.search-chip {
+	-fx-padding: 3px 6px 3px 8px;
+	-color-button-border: -color-border-default;
+}
+
+.button.search-chip .search-chip-key {
+	-fx-font-size: 12px;
+	-fx-font-weight: normal;
+	-fx-text-fill: -color-fg-muted;
+}
+
+.button.search-chip .search-chip-value {
+	-fx-font-size: 12px;
+	-fx-font-weight: bold;
+	-fx-text-fill: -color-fg-default;
+}
+
+.button.search-chip .ikonli-font-icon {
+	-fx-icon-size: 12px;
+	-fx-icon-color: -color-fg-subtle;
+}
+
+.button.search-chip:hover .ikonli-font-icon {
+	-fx-icon-color: -color-fg-default;
+}

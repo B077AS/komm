@@ -1,5 +1,6 @@
 package komm.ui.search;
 
+import atlantafx.base.theme.Styles;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.ParallelTransition;
@@ -30,6 +31,8 @@ import komm.ui.avatar.AvatarColor;
 import komm.ui.utils.IconColorUtil;
 import lombok.Setter;
 import org.kordamp.ikonli.feather.Feather;
+import org.kordamp.ikonli.javafx.FontIcon;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 
 import java.time.LocalDate;
 import java.time.MonthDay;
@@ -58,7 +61,7 @@ import java.util.regex.Pattern;
  */
 public class SearchPalette extends StackPane {
 
-    private static final double WIDTH = 520;
+    private static final double WIDTH = 660;
     private static final double SUGGEST_AVATAR = 20;
     private static final int MAX_SUGGESTIONS = 6;
 
@@ -489,40 +492,36 @@ public class SearchPalette extends StackPane {
     private void rebuildChips() {
         chipBox.getChildren().clear();
         for (SearchQuery.Filter f : chips) {
-            Label key = new Label(f.kind().prefix);
-            key.setStyle("-fx-font-size: 12px; -fx-text-fill: -color-fg-default;");
-            Label value = new Label(f.label());
-            value.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: -color-fg-default;");
-            Button remove = new Button(null, IconColorUtil.colored(Feather.X, "-color-fg-muted", 11));
-            remove.setFocusTraversable(false);
-            remove.setStyle("-fx-background-color: transparent; -fx-padding: 0 0 0 2; -fx-cursor: hand;");
-            remove.setOnAction(e -> {
+            chipBox.getChildren().add(filterChip(f, () -> {
                 chips.remove(f);
                 rebuildChips();
                 field.requestFocus();
-            });
-            HBox chip = new HBox(3, key, value, remove);
-            chip.setAlignment(Pos.CENTER_LEFT);
-            chip.setMaxHeight(Region.USE_PREF_SIZE);
-            chip.setPadding(new Insets(1, 4, 1, 6));
-            chip.setStyle("-fx-background-color: -color-accent-muted; -fx-background-radius: 3px;");
-            chipBox.getChildren().add(chip);
+            }));
         }
+    }
+
+    /** A filter in use. The whole chip is the remove button. */
+    static Button filterChip(SearchQuery.Filter f, Runnable onRemove) {
+        Label key = new Label(f.kind().prefix);
+        key.getStyleClass().add("search-chip-key");
+        Label value = new Label(f.label());
+        value.getStyleClass().add("search-chip-value");
+        HBox content = new HBox(4, key, value, new FontIcon(MaterialDesignC.CLOSE));
+        content.setAlignment(Pos.CENTER_LEFT);
+
+        Button chip = new Button(null, content);
+        chip.getStyleClass().add("search-chip");
+        chip.setFocusTraversable(false);
+        chip.setMaxHeight(Region.USE_PREF_SIZE);
+        chip.setAccessibleText("Remove filter " + f.chipText());
+        chip.setOnAction(e -> onRemove.run());
+        return chip;
     }
 
     private Button quickChip(String text, Runnable action) {
         Button b = new Button(text);
         b.setFocusTraversable(false);
-        b.setStyle("""
-                -fx-background-color: -color-bg-middle;
-                -fx-border-color: -color-border-muted;
-                -fx-background-radius: 12px;
-                -fx-border-radius: 12px;
-                -fx-font-size: 12px;
-                -fx-text-fill: -color-fg-default;
-                -fx-padding: 3 10 3 10;
-                -fx-cursor: hand;
-                """);
+        b.getStyleClass().add(Styles.SMALL);
         b.setOnAction(e -> action.run());
         return b;
     }
