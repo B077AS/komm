@@ -16,9 +16,6 @@ import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import lombok.extern.slf4j.Slf4j;
 
-import jakarta.websocket.*;
-
-import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -26,8 +23,9 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
+/** The hub WebSocket (friends, DMs, presence…), on the JDK WebSocket client via {@link WsConnection}. */
 @Slf4j
-public class AppWebSocketClient extends Endpoint {
+public class AppWebSocketClient implements WsConnection.Listener {
 
     public static final int RECONNECT_DELAY_SEC = 5;
 
@@ -35,7 +33,7 @@ public class AppWebSocketClient extends Endpoint {
     private final TokenManager tokenManager;
     private final Gson gson = GsonProvider.get();
 
-    private volatile Session wsSession;
+    private volatile WsConnection wsSession;
     private final AtomicBoolean connecting = new AtomicBoolean(false);
     private volatile boolean intentionalDisconnect = false;
     private volatile Throwable lastError;
@@ -119,31 +117,34 @@ public class AppWebSocketClient extends Endpoint {
     }
 
     @Override
-    public void onOpen(Session session, EndpointConfig config) {
+    public void onOpen(WsConnection session) {
         this.wsSession = session;
         connecting.set(false);
-        session.setMaxTextMessageBufferSize(100 * 1024 * 1024);
-        session.addMessageHandler(String.class, this::handleMessage);
         log.info("WebSocket connected (session {})", session.getId());
     }
 
     @Override
-    public void onClose(Session session, CloseReason reason) {
-        wsSession = null;
+    public void onText(WsConnection session, String text) {
+        handleMessage(text);
+    }
+
+    @Override
+    public void onClose(WsConnection session, int statusCode, String reason) {
+        if (wsSession == session) wsSession = null;
         connecting.set(false);
         Throwable err = lastError;
         lastError = null;
-        log.info("WebSocket closed: {}", reason.getReasonPhrase());
+        log.info("WebSocket closed: {} {}", statusCode, reason);
         if (!intentionalDisconnect) {
             String detail = (err != null && err.getMessage() != null)
                     ? err.getMessage()
-                    : reason.getReasonPhrase();
+                    : reason;
             scheduleReconnect(detail);
         }
     }
 
     @Override
-    public void onError(Session session, Throwable error) {
+    public void onError(WsConnection session, Throwable error) {
         log.error("WebSocket error", error);
         lastError = error;
         // onClose will fire after this — reconnect is handled there
@@ -183,17 +184,7 @@ public class AppWebSocketClient extends Endpoint {
         }
         String token = tokenManager.getAccessToken();
         try {
-            ClientEndpointConfig config = ClientEndpointConfig.Builder.create()
-                    .configurator(new ClientEndpointConfig.Configurator() {
-                        @Override
-                        public void beforeRequest(Map<String, List<String>> headers) {
-                            headers.put("Authorization", List.of("Bearer " + token));
-                        }
-                    })
-                    .build();
-
-            WebSocketContainer container = ContainerProvider.getWebSocketContainer();
-            container.connectToServer(this, config, URI.create(serverUrl));
+            WsConnection.connect(URI.create(serverUrl), null, Map.of("Authorization", "Bearer " + token), this);
             // connecting flag cleared in onOpen on success, or onClose on failure
         } catch (Exception e) {
             log.error("Failed to connect: {}", e.getMessage());
@@ -215,23 +206,20 @@ public class AppWebSocketClient extends Endpoint {
 
     private void sendRaw(String text) {
         try {
-            Session s = wsSession;
+            WsConnection s = wsSession;
             if (s == null || !s.isOpen()) {
                 log.warn("Cannot send — not connected");
                 return;
             }
-            s.getBasicRemote().sendText(text);
-        } catch (IOException e) {
+            s.sendText(text);
+        } catch (Exception e) {
             log.warn("Send failed: {}", e.getMessage());
         }
     }
 
     private void closeQuietly() {
-        try {
-            Session s = wsSession;
-            if (s != null && s.isOpen()) s.close();
-        } catch (IOException ignored) {
-        }
+        WsConnection s = wsSession;
         wsSession = null;
+        if (s != null && s.isOpen()) s.close();
     }
 }

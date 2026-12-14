@@ -1,6 +1,6 @@
 package komm;
 
-import com.sun.jna.Platform;
+import komm.utils.OS;
 import lombok.Getter;
 
 import java.io.IOException;
@@ -24,7 +24,7 @@ public class Launcher {
     public static Path getAppDataDirectory() {
         String userHome = System.getProperty("user.home");
 
-        if (Platform.isWindows()) {
+        if (OS.isWindows()) {
             String appData = System.getenv("APPDATA");
             if (appData != null) return Paths.get(appData, APP_NAME);
             return Paths.get(userHome, "AppData", "Roaming", APP_NAME);
@@ -70,7 +70,7 @@ public class Launcher {
 
     public static void main(String[] args) {
         // macOS is not a supported target — bail out immediately.
-        if (Platform.isMac()) {
+        if (OS.isMac()) {
             System.exit(1);
         }
         /*System.setProperty("prism.lcdtext", "true");
@@ -104,7 +104,7 @@ public class Launcher {
     }
 
     static void tryRegisterWindowsProtocol() {
-        if (!Platform.isWindows()) return;
+        if (!OS.isWindows()) return;
         // Started by the jpack stub: the launcher registers komm:// to the stub itself (JPACK_EXE), so
         // links go through the update check and the client gets its JVM options. Overwriting that with
         // a bare `javaw -jar` here would bypass both.

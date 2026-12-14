@@ -1,6 +1,6 @@
 package komm.webrtc.audio;
 
-import com.sun.jna.Platform;
+import komm.utils.OS;
 
 import java.util.function.Consumer;
 
@@ -62,8 +62,8 @@ public interface AudioLoopbackCapture {
      * @throws UnsupportedOperationException if {@link #isSupported()} is false
      */
     static AudioLoopbackCapture create() {
-        if (Platform.isWindows()) return new SystemAudioLoopbackCapture();
-        if (Platform.isLinux())   return new LinuxAudioLoopbackCapture();
+        if (OS.isWindows()) return new SystemAudioLoopbackCapture();
+        if (OS.isLinux())   return new LinuxAudioLoopbackCapture();
         throw new UnsupportedOperationException(
                 "Audio loopback capture is not supported on this platform");
     }

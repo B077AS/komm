@@ -145,7 +145,6 @@ public class App extends Application {
     }
 
     private static AppWebSocketClient webSocketClient;
-    private static Thread webRtcThread;
     @Getter
     private static StackPane mainStackPane;
     private static final ArrayDeque<ModalPane> modalPaneStack = new ArrayDeque<>();
@@ -185,8 +184,6 @@ public class App extends Application {
                     if (!ok) log.warn("Emoji assets failed to load");
                 })
                 .join();
-
-        Thread.ofVirtual().start(NotificationSounds::extractBundledSounds);
 
         Image icon = new Image(Objects.requireNonNull(
                 getClass().getClassLoader().getResourceAsStream("icon.png")));
@@ -237,11 +234,17 @@ public class App extends Application {
         // Fully transparent until the window has maximised and rendered its first frames (no visible resize / white flash).
         // Once it is visible, the launcher (waiting in Jpack.whenShown) is told it can close.
         WindowChrome.show(primaryStage, komm.update.OnScreen::tellLauncher);
+        // Minimized and not in a call: give heap and working set back to the OS.
+        komm.utils.MemoryTrimmer.install(primaryStage, () -> {
+            WebrtcRoomClient rtc = webrtcRoomClient;
+            return rtc != null && (rtc.getCurrentChannelId() != null || rtc.isInChannel() || rtc.isScreenSharing());
+        });
 
         komm.ui.theme.ThemeManager.get().init();
         komm.ui.theme.ThemeManager.get().applyFromSettings();
 
-        initializeWebRTCDelayed();
+        // WebRTC is NOT started here any more: WebrtcRoomClient starts its engine on the first voice
+        // join or mic test and releases it again after a while out of voice (see ensureStarted).
         initializeGlobalHotkeys();
     }
 
@@ -337,17 +340,6 @@ public class App extends Application {
         changePage(new LoginPage());
     }
 
-    private void initializeWebRTCDelayed() {
-        WebrtcRoomClient client = webrtcRoomClient;
-        webRtcThread = new Thread(() -> {
-            client.start();
-            log.debug("WebRTC Initialization complete");
-        });
-        webRtcThread.setName("webrtc-mta-thread");
-        webRtcThread.setDaemon(true);
-        webRtcThread.start();
-    }
-
     private void initializeGlobalHotkeys() {
         Thread t = new Thread(() -> GlobalHotkeyManager.getInstance().start());
         t.setName("global-hotkey-init");
@@ -369,17 +361,6 @@ public class App extends Application {
                 log.debug("[WebRTC] Error during stop: {}", e.getMessage());
             }
             webrtcRoomClient = null;
-        }
-        if (webRtcThread != null && webRtcThread.isAlive()) {
-            webRtcThread.interrupt();
-            try {
-                webRtcThread.join(3000);
-                if (webRtcThread.isAlive())
-                    log.debug("[WebRTC] Thread did not stop within 3 s — continuing shutdown");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            webRtcThread = null;
         }
     }
 

@@ -3,9 +3,6 @@ package komm.ui.emojis;
 import atlantafx.base.theme.Styles;
 import io.github.b077as.emojifx.Emoji;
 import io.github.b077as.emojifx.util.TextUtils;
-import javafx.animation.Animation;
-import javafx.animation.PauseTransition;
-import javafx.animation.SequentialTransition;
 import javafx.application.Platform;
 import javafx.beans.property.*;
 import javafx.css.PseudoClass;
@@ -14,6 +11,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.TextFormatter;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.skin.TextFieldSkin;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
@@ -23,6 +21,7 @@ import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 import javafx.util.Duration;
+import komm.ui.utils.CaretBlinker;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignE;
 
@@ -74,7 +73,7 @@ public class EmojiTextField extends HBox {
 
     private Button pickerButton;
     private final boolean showPickerButton;
-    private SequentialTransition blinkAnim;
+    private CaretBlinker blinkAnim;
 
     // ── properties ────────────────────────────────────────────────────────────
 
@@ -112,6 +111,11 @@ public class EmojiTextField extends HBox {
         // We let the theme style .text-field completely (border, background,
         // padding, focus ring). We ONLY suppress the text/caret/selection colours.
         sink.getStyleClass().add("emoji-input-sink");
+        // The sink's own caret is never seen (we draw caretRect), but its skin would still run
+        // an indefinite blink Timeline while focused, i.e. a JavaFX pulse every frame.
+        sink.setSkin(new TextFieldSkin(sink) {
+            @Override public void setCaretAnimating(boolean value) { super.setCaretAnimating(false); }
+        });
         sink.setPromptText("");   // we render our own prompt
         sink.setStyle(
                 "-fx-text-fill:           transparent;" +
@@ -200,12 +204,8 @@ public class EmojiTextField extends HBox {
         }
 
         // ── blink: hard on/off ────────────────────────────────────────────────
-        PauseTransition onPhase = new PauseTransition(Duration.millis(530));
-        PauseTransition offPhase = new PauseTransition(Duration.millis(470));
-        onPhase.setOnFinished(e -> caretRect.setVisible(false));
-        offPhase.setOnFinished(e -> caretRect.setVisible(true));
-        blinkAnim = new SequentialTransition(onPhase, offPhase);
-        blinkAnim.setCycleCount(Animation.INDEFINITE);
+        // Not a PauseTransition loop: a playing animation keeps JavaFX pulsing every frame.
+        blinkAnim = new CaretBlinker(caretRect, 530, 470);
 
         sink.focusedProperty().addListener((obs, was, now) -> {
             if (now) {

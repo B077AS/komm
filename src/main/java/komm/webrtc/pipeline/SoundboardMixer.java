@@ -34,7 +34,11 @@ public class SoundboardMixer implements AutoCloseable {
         Playback(String key, short[] pcm) { this.key = key; this.pcm = pcm; }
     }
 
+    private static final long LINE_IDLE_CLOSE_MS = 5_000;
+
     private final CopyOnWriteArrayList<Playback> playbacks = new CopyOnWriteArrayList<>();
+    /** The player thread parks on this while there is nothing to play. */
+    private final Object wake = new Object();
 
     private volatile float volume = 1.0f;       // 0.0–1.0, this listener's preference
     private volatile boolean monitorMuted = false;
@@ -64,6 +68,7 @@ public class SoundboardMixer implements AutoCloseable {
         if (pcm == null || pcm.length == 0) return;
         playbacks.removeIf(p -> p.key.equals(key));
         playbacks.add(new Playback(key, pcm));
+        signal();
     }
 
     /** Stop every sound currently playing. */
@@ -89,6 +94,7 @@ public class SoundboardMixer implements AutoCloseable {
     /** Driven by the deafen state: deafened users don't hear/play soundboards. */
     public void setMonitorMuted(boolean muted) {
         this.monitorMuted = muted;
+        if (!muted) signal();
         if (muted) {
             // Flush the output buffer for immediate silence, but keep playbacks so
             // the cursor positions are preserved and sounds resume on undeafen.
@@ -115,7 +121,7 @@ public class SoundboardMixer implements AutoCloseable {
         while (running) {
             try {
                 if (playbacks.isEmpty() || monitorMuted) {
-                    Thread.sleep(8);
+                    awaitWork();
                     continue;
                 }
                 SourceDataLine l = ensureLine();
@@ -155,6 +161,35 @@ public class SoundboardMixer implements AutoCloseable {
                 playbacks.clear();
             }
         }
+    }
+
+    /**
+     * Parks the player until there is something to play. It used to poll every 8 ms for as long as
+     * the app ran (~125 wake-ups a second with nothing to do). After {@link #LINE_IDLE_CLOSE_MS} of
+     * silence the output line is closed too, so no idle audio stream stays open in the OS mixer;
+     * {@link #ensureLine()} reopens it for the next sound.
+     */
+    private void awaitWork() throws InterruptedException {
+        synchronized (wake) {
+            if (hasNoWork()) wake.wait(LINE_IDLE_CLOSE_MS);
+        }
+        if (!running || !hasNoWork()) return;
+        SourceDataLine l = line;
+        if (l != null) {
+            line = null;
+            try { l.drain(); l.close(); } catch (Exception ignored) {}
+        }
+        synchronized (wake) {
+            while (hasNoWork()) wake.wait();
+        }
+    }
+
+    private boolean hasNoWork() {
+        return running && (playbacks.isEmpty() || monitorMuted);
+    }
+
+    private void signal() {
+        synchronized (wake) { wake.notifyAll(); }
     }
 
     private SourceDataLine ensureLine() {
@@ -220,6 +255,7 @@ public class SoundboardMixer implements AutoCloseable {
     @Override
     public void close() {
         running = false;
+        signal();
         playThread.interrupt();
         stopAll();
         SourceDataLine l = line;

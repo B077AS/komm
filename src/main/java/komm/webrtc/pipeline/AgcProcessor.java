@@ -23,6 +23,11 @@ public class AgcProcessor implements AutoCloseable {
     private static final int NUM_CHANNELS = 1;
     /** 10 ms @ 48 kHz × 1 channel × 2 bytes/sample */
     private static final int HALF_BYTES   = 480 * 2;
+    private static final int HALF_SAMPLES = 480;
+
+    // Reused 10 ms buffers for processFrame.
+    private final byte[] in10  = new byte[HALF_BYTES];
+    private final byte[] out10 = new byte[HALF_BYTES];
 
     private AudioProcessing apm;
     private final AudioProcessingStreamConfig streamCfg =
@@ -65,22 +70,13 @@ public class AgcProcessor implements AutoCloseable {
             return;
         }
         try {
-            byte[] bytes  = AudioConverter.shortToBytes(input);
-            byte[] result = new byte[bytes.length];
-
-            byte[] half0 = new byte[HALF_BYTES], half1 = new byte[HALF_BYTES];
-            byte[] out0  = new byte[HALF_BYTES], out1  = new byte[HALF_BYTES];
-            System.arraycopy(bytes, 0,          half0, 0, HALF_BYTES);
-            System.arraycopy(bytes, HALF_BYTES, half1, 0, HALF_BYTES);
-
-            apm.processStream(half0, streamCfg, streamCfg, out0);
-            apm.processStream(half1, streamCfg, streamCfg, out1);
-
-            System.arraycopy(out0, 0, result, 0,          HALF_BYTES);
-            System.arraycopy(out1, 0, result, HALF_BYTES, HALF_BYTES);
-
-            short[] s = AudioConverter.bytesToShort(result);
-            System.arraycopy(s, 0, output, 0, s.length);
+            // Two 10 ms sub-frames through reused buffers (each instance is driven by one thread).
+            AudioConverter.shortToBytes(input, 0, HALF_SAMPLES, in10);
+            apm.processStream(in10, streamCfg, streamCfg, out10);
+            AudioConverter.bytesToShort(out10, output, 0);
+            AudioConverter.shortToBytes(input, HALF_SAMPLES, HALF_SAMPLES, in10);
+            apm.processStream(in10, streamCfg, streamCfg, out10);
+            AudioConverter.bytesToShort(out10, output, HALF_SAMPLES);
         } catch (Exception e) {
             log.warn("[AGC] processFrame error: {}", e.getMessage());
             System.arraycopy(input, 0, output, 0, input.length);
