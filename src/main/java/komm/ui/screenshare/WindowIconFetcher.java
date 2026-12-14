@@ -1,7 +1,7 @@
 package komm.ui.screenshare;
 
 import com.sun.jna.Native;
-import com.sun.jna.Platform;
+import komm.utils.OS;
 import com.sun.jna.Pointer;
 import com.sun.jna.platform.DesktopWindow;
 import com.sun.jna.platform.WindowUtils;
@@ -73,9 +73,9 @@ public class WindowIconFetcher {
         try {
             Image icon = null;
 
-            if (Platform.isWindows()) {
+            if (OS.isWindows()) {
                 icon = fetchIconWindows(card.getSourceName());
-            } else if (Platform.isLinux()) {
+            } else if (OS.isLinux()) {
                 icon = fetchIconLinux(card.getSourceName());
             }
 

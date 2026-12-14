@@ -1,8 +1,7 @@
 package komm.ui.poll;
 
 import atlantafx.base.theme.Styles;
-import javafx.animation.KeyFrame;
-import javafx.animation.Timeline;
+import komm.ui.utils.FxTicker;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.Insets;
@@ -57,7 +56,8 @@ public class PollMessageView extends VBox {
     private final Label hintLabel = new Label();
     private final Label statusLabel = new Label();
     private final Button endButton = new Button("End poll");
-    private final Timeline clock = new Timeline(new KeyFrame(Duration.seconds(30), e -> refreshStatus()));
+    /** Ticks the "ends in" text. Not a Timeline: a playing animation makes JavaFX pulse every frame. */
+    private final FxTicker.Ticker clock = FxTicker.every(java.time.Duration.ofSeconds(30), this::refreshStatus);
 
     public PollMessageView(MessageReceivedPayload message) {
         this.message = message;
@@ -96,7 +96,6 @@ public class PollMessageView extends VBox {
         getChildren().addAll(header, hintLabel, optionsBox, footer);
 
         // Tick the "ends in" text only while visible.
-        clock.setCycleCount(Timeline.INDEFINITE);
         sceneProperty().addListener((obs, old, scene) -> {
             if (scene == null) clock.stop();
             else if (poll() != null && !poll().isEnded()) clock.play();

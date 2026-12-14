@@ -147,6 +147,22 @@ public class WebrtcRoomClient {
      * which froze the app and then crashed the JVM in native code.
      */
     private volatile ExecutorService channelExecutor;
+
+    // ── On-demand engine lifecycle ────────────────────────────────────────────
+    // The engine (factory, headless ADM and its 10 ms render thread, DSP pipeline, codec probe,
+    // libwebrtc's own threads) is started by the first voice join or mic test, not at login, and
+    // released again IDLE_STOP_DELAY_MS after the last voice use. Its native memory and threads
+    // used to stay allocated for the whole session even for users who never joined voice.
+    private static final long IDLE_STOP_DELAY_MS = 90_000;
+    /** Serialises an on-demand start against an idle stop. Never taken by channel-executor tasks. */
+    private final Object lifecycleLock = new Object();
+    /** True from the moment a start is queued until it has finished (guarded by lifecycleLock). */
+    private boolean startPending = false;
+    /** Bumped to cancel a scheduled idle stop. */
+    private final java.util.concurrent.atomic.AtomicLong idleStopGeneration = new java.util.concurrent.atomic.AtomicLong();
+    /** The settings mic test is open (it needs the engine even outside a channel). */
+    private volatile boolean micTestActive = false;
+
     private volatile boolean micMuted    = false;
     @Getter private volatile boolean speakerMuted = false;
     private volatile String currentToken = null;
@@ -204,14 +220,65 @@ public class WebrtcRoomClient {
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
-    public void start() {
-        if (running.getAndSet(true)) return;
-
-        channelExecutor = Executors.newSingleThreadExecutor(r -> {
+    private static ExecutorService newChannelExecutor() {
+        return Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "webrtc-channel-ops");
             t.setDaemon(true);
             return t;
         });
+    }
+
+    /**
+     * Makes sure the engine is (being) started, without blocking: the start runs as the first
+     * task of the channel executor, so every channel op submitted after this call (a join's
+     * token handling, a mic test's capture start…) runs once the engine is up, in order.
+     */
+    private void ensureStarted() {
+        cancelIdleStop();
+        synchronized (lifecycleLock) {
+            if (running.get() || startPending) return;
+            startPending = true;
+            ExecutorService exec = newChannelExecutor();
+            channelExecutor = exec;
+            exec.execute(() -> {
+                try {
+                    start();
+                } catch (Throwable t) {
+                    log.error("[Voice] WebRTC engine failed to start", t);
+                } finally {
+                    synchronized (lifecycleLock) { startPending = false; }
+                }
+            });
+        }
+    }
+
+    /** Releases the engine after {@link #IDLE_STOP_DELAY_MS} unless voice is used again before. */
+    private void scheduleIdleStop() {
+        long gen = idleStopGeneration.incrementAndGet();
+        Thread.ofVirtual().name("webrtc-idle-stop").start(() -> {
+            try {
+                Thread.sleep(IDLE_STOP_DELAY_MS);
+            } catch (InterruptedException e) {
+                return;
+            }
+            synchronized (lifecycleLock) {
+                if (idleStopGeneration.get() != gen || !running.get() || startPending) return;
+                if (currentChannelId != null || micTestActive || publisherPc != null || subscriberPc != null) return;
+                log.info("[Voice] No voice use for {} s — releasing the WebRTC engine", IDLE_STOP_DELAY_MS / 1000);
+                shutdown(true);
+            }
+        });
+    }
+
+    private void cancelIdleStop() {
+        idleStopGeneration.incrementAndGet();
+    }
+
+    public void start() {
+        if (running.getAndSet(true)) return;
+
+        // ensureStarted() runs this ON a fresh channel executor it already installed.
+        if (channelExecutor == null) channelExecutor = newChannelExecutor();
 
         // Opt-in native WebRTC logging (set KOMM_WEBRTC_DEBUG=1). Forwards libwebrtc's
         // own RTC_LOG output — including the PipeWire/xdg-desktop-portal capturer — into
@@ -291,8 +358,26 @@ public class WebrtcRoomClient {
         log.info("[Voice] WebRTC client started — custom DSP pipeline active");
     }
 
+    /** Stops the engine for good (logout / app exit). A later join starts it again on demand. */
     public void stop() {
-        if (!running.getAndSet(false)) return;
+        cancelIdleStop();
+        synchronized (lifecycleLock) {
+            shutdown(false);
+        }
+    }
+
+    /**
+     * Disposes the engine. {@code keepDeviceListener}: the idle stop keeps the OS device-change
+     * listener so an open Audio settings tab still sees hot-plugged devices.
+     */
+    private void shutdown(boolean keepDeviceListener) {
+        if (!running.getAndSet(false)) {
+            // A start may still be queued (requested a moment ago): drop it with its executor.
+            ExecutorService pending = channelExecutor;
+            channelExecutor = null;
+            if (pending != null) pending.shutdownNow();
+            return;
+        }
 
         // Let any queued join/leave finish before we dispose the native objects it touches.
         ExecutorService exec = channelExecutor;
@@ -307,7 +392,7 @@ public class WebrtcRoomClient {
             }
         }
 
-        stopMicTestLoopback();
+        stopMicTestLoopback(false);
         stopSystemAudioCapture();
 
         if (screenShareClient != null) {
@@ -325,9 +410,14 @@ public class WebrtcRoomClient {
         closePeerConnections();
         closeE2ee();
 
-        if (deviceChangeListener != null) {
-            MediaDevices.removeDeviceChangeListener(deviceChangeListener);
+        if (deviceChangeListener != null && !keepDeviceListener) {
+            DeviceChangeListener l = deviceChangeListener;
             deviceChangeListener = null;
+            try {
+                onDeviceThread(() -> { MediaDevices.removeDeviceChangeListener(l); return null; });
+            } catch (RuntimeException e) {
+                log.debug("[Voice] Device listener removal failed: {}", e.getMessage());
+            }
         }
 
         // Close pipeline (stops capture, disposes DSP modules)
@@ -382,7 +472,9 @@ public class WebrtcRoomClient {
     }
 
     public void connectToChannel(UUID serverId, UUID channelId) {
-        if (!running.get()) throw new IllegalStateException("Call start() before connectToChannel()");
+        // First join of the session (or the first after an idle stop): the engine starts on the
+        // channel executor while CHANNEL_JOIN goes out; the token's channel op queues behind it.
+        ensureStarted();
 
         komm.api.InstallationConnection installation = App.getServices().installation();
         String signalUrl = installation.getLiveKitSignalUrl();
@@ -696,6 +788,7 @@ public class WebrtcRoomClient {
         }
 
         submitChannelOp(this::doDisconnectFromChannel);
+        scheduleIdleStop();
     }
 
     private void doDisconnectFromChannel() {
@@ -1430,7 +1523,8 @@ public class WebrtcRoomClient {
     public List<String> getOutputDevices() {
         List<String> names = new ArrayList<>();
         names.add("Default");
-        MediaDevices.getAudioRenderDevices().stream().map(AudioDevice::getName).forEach(names::add);
+        onDeviceThread(() -> MediaDevices.getAudioRenderDevices()).stream()
+                .map(AudioDevice::getName).forEach(names::add);
         return Collections.unmodifiableList(names);
     }
 
@@ -1461,10 +1555,21 @@ public class WebrtcRoomClient {
         });
     }
 
-    public String getCurrentInputDevice()  { return currentInputDeviceName; }
-    public String getCurrentOutputDevice() { return currentOutputDeviceName; }
+    // The saved device names are restored by registerDeviceChangeListener(), which used to run at
+    // login with the engine start; the engine now starts on demand, so the getters do it on first use.
+    public String getCurrentInputDevice() {
+        if (currentInputDeviceName == null) registerDeviceChangeListener();
+        return currentInputDeviceName;
+    }
+    public String getCurrentOutputDevice() {
+        if (currentOutputDeviceName == null) registerDeviceChangeListener();
+        return currentOutputDeviceName;
+    }
 
-    public void addDeviceListListener(Runnable listener)    { deviceListListeners.add(listener); }
+    public void addDeviceListListener(Runnable listener) {
+        deviceListListeners.add(listener);
+        registerDeviceChangeListener(); // hot-plug events even while the engine is not started
+    }
     public void removeDeviceListListener(Runnable listener) { deviceListListeners.remove(listener); }
 
     // ── DSP pipeline toggles (hot-swap, no reconnect needed) ─────────────────
@@ -1528,14 +1633,34 @@ public class WebrtcRoomClient {
      * responsible for calling {@link #stopMicTest()} once the meter is no longer shown.
      */
     public boolean startMicTestIfIdle() {
-        if (audioPipeline == null || audioPipeline.isCapturing()) return false;
-        audioPipeline.startCapture(UserSettings.getInstance().getInputDevice());
+        micTestActive = true;
+        cancelIdleStop();
+        UserAudioPipeline pipeline = audioPipeline;
+        if (pipeline != null && pipeline.isCapturing()) return false;
+        if (pipeline == null) {
+            // Engine not started (never joined voice, or released while idle): start it and
+            // begin the test capture once it is up — queued, so it keeps its order with stopMicTest.
+            ensureStarted();
+            submitChannelOp(() -> {
+                UserAudioPipeline p = audioPipeline;
+                if (micTestActive && p != null && !p.isCapturing()) {
+                    p.startCapture(UserSettings.getInstance().getInputDevice());
+                }
+            });
+            return true;
+        }
+        pipeline.startCapture(UserSettings.getInstance().getInputDevice());
         return true;
     }
 
     /** Stops a capture previously started by {@link #startMicTestIfIdle()}. */
     public void stopMicTest() {
-        if (audioPipeline != null) audioPipeline.stopCapture();
+        if (channelExecutor != null) {
+            // Behind a test capture start that may still be queued.
+            submitChannelOp(() -> { if (audioPipeline != null) audioPipeline.stopCapture(); });
+        } else if (audioPipeline != null) {
+            audioPipeline.stopCapture();
+        }
     }
 
     /** Current mic level (post NS/AGC) as RMS in [0, 1] — what the VAD gate actually sees. */
@@ -1579,8 +1704,23 @@ public class WebrtcRoomClient {
      * {@code publisherPc}, so it cannot interfere with an active voice channel connection.
      */
     public void startMicTestLoopback() {
-        if (factory == null || micTestAudioTrack == null) return;
-        stopMicTestLoopback();
+        micTestActive = true;
+        cancelIdleStop();
+        if (factory == null || micTestAudioTrack == null) {
+            // The engine is still starting (startMicTestIfIdle requested it): build the
+            // loopback once it is up.
+            boolean starting;
+            synchronized (lifecycleLock) { starting = startPending; }
+            if (starting) submitChannelOp(this::startMicTestLoopbackNow);
+            return;
+        }
+        startMicTestLoopbackNow();
+    }
+
+    private void startMicTestLoopbackNow() {
+        if (factory == null || micTestAudioTrack == null || !micTestActive) return;
+        stopMicTestLoopback(false);
+        micTestActive = true;
 
         micTestPubPc = factory.createPeerConnection(new RTCConfiguration(), new MicTestLoopbackObserver(true));
         micTestSubPc = factory.createPeerConnection(new RTCConfiguration(), new MicTestLoopbackObserver(false));
@@ -1605,6 +1745,7 @@ public class WebrtcRoomClient {
             @Override public void onFailure(String e) { log.error("[MicTest] createOffer failed: {}", e); }
         });
 
+        if (audioPipeline != null) audioPipeline.setMicTestFeed(true);
         log.info("[MicTest] Local loopback peer connections created");
     }
 
@@ -1638,6 +1779,16 @@ public class WebrtcRoomClient {
 
     /** Tears down the mic-test loopback. Safe to call even if it was never started. */
     public void stopMicTestLoopback() {
+        stopMicTestLoopback(true);
+    }
+
+    /** @param endTest the settings test is over (not just a loopback rebuild): voice may idle out. */
+    private void stopMicTestLoopback(boolean endTest) {
+        if (endTest) {
+            micTestActive = false;
+            if (currentChannelId == null) scheduleIdleStop();
+        }
+        if (audioPipeline != null) audioPipeline.setMicTestFeed(false);
         if (micTestRemoteTrack != null && micTestReceiver != null) {
             try { micTestRemoteTrack.removeSink(micTestReceiver); } catch (Throwable ignored) {}
         }
@@ -1691,7 +1842,38 @@ public class WebrtcRoomClient {
      * the device-list listeners. The devices themselves are opened elsewhere (capture by
      * MicCapture, output by the receivers' SourceDataLines); the ADM is headless.
      */
-    private void registerDeviceChangeListener() {
+    private synchronized void registerDeviceChangeListener() {
+        onDeviceThread(() -> { registerDeviceChangeListenerNow(); return null; });
+    }
+
+    /**
+     * webrtc-java's device enumeration initialises COM on the first thread that calls it, and
+     * fails (RPC_E_CHANGED_MODE) on a thread that is already in another apartment — e.g. a virtual
+     * thread's carrier that javax.sound's device listing put in the MTA. The engine used to make
+     * that first call at login on its own fresh thread; now that it starts on demand, every
+     * MediaDevices call goes through this one dedicated thread instead (created on first use).
+     */
+    private static final ExecutorService DEVICE_THREAD = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "webrtc-devices");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static <T> T onDeviceThread(java.util.concurrent.Callable<T> call) {
+        try {
+            return DEVICE_THREAD.submit(call).get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException re) throw re;
+            if (cause instanceof Error err) throw err;
+            throw new IllegalStateException(cause);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted waiting for the device thread", e);
+        }
+    }
+
+    private void registerDeviceChangeListenerNow() {
         String savedOutput = UserSettings.getInstance().getOutputDevice();
         if (savedOutput != null && !savedOutput.equals("Default")
                 && MediaDevices.getAudioRenderDevices().stream().anyMatch(d -> d.getName().equals(savedOutput))) {
@@ -1704,6 +1886,7 @@ public class WebrtcRoomClient {
             currentInputDeviceName = savedInput;
         }
 
+        if (deviceChangeListener != null) return; // kept across an idle stop
         deviceChangeListener = new DeviceChangeListener() {
             @Override public void deviceConnected(Device device) {
                 deviceListListeners.forEach(Runnable::run);

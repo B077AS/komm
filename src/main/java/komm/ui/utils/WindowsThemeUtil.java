@@ -1,7 +1,7 @@
 package komm.ui.utils;
 
 import com.sun.jna.Native;
-import com.sun.jna.Platform;
+import komm.utils.OS;
 import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.platform.win32.WinDef.LPARAM;
 import com.sun.jna.platform.win32.WinDef.WPARAM;
@@ -38,7 +38,7 @@ public class WindowsThemeUtil {
      * Must be called from a background thread — DwmFlush() blocks until DWM commits a frame.
      */
     public static void enableDarkTitleBar(String windowTitle) {
-        if (!Platform.isWindows()) return;
+        if (!OS.isWindows()) return;
 
         try {
             HWND hwnd = User32.INSTANCE.FindWindowEx(null, null, null, windowTitle);
@@ -76,7 +76,7 @@ public class WindowsThemeUtil {
      * invisible without making them layered, unlike Stage.setOpacity). Returns how many were changed.
      */
     public static int setCloaked(String windowTitle, boolean cloaked) {
-        if (!Platform.isWindows() || windowTitle == null) return 0;
+        if (!OS.isWindows() || windowTitle == null) return 0;
         int changed = 0;
         try {
             int me = Kernel32Pid.INSTANCE.GetCurrentProcessId();

@@ -73,12 +73,6 @@
             <artifactId>javafx-swing</artifactId>
             <version>${javafx.version}</version>
         </dependency>
-        <!-- https://mvnrepository.com/artifact/org.openjfx/javafx-media -->
-        <dependency>
-            <groupId>org.openjfx</groupId>
-            <artifactId>javafx-media</artifactId>
-            <version>${javafx.version}</version>
-        </dependency>
         <!-- https://mvnrepository.com/artifact/org.kordamp.ikonli/ikonli-javafx -->
         <dependency>
             <groupId>org.kordamp.ikonli</groupId>
@@ -138,17 +132,14 @@
             <artifactId>commons-io</artifactId>
             <version>2.22.0</version>
         </dependency>
-        <!--https://mvnrepository.com/artifact/org.glassfish.tyrus.bundles/tyrus-standalone-client -->
-        <dependency>
-            <groupId>org.glassfish.tyrus.bundles</groupId>
-            <artifactId>tyrus-standalone-client</artifactId>
-            <version>2.2.2</version>
-        </dependency>
         <!-- https://mvnrepository.com/artifact/org.projectlombok/lombok -->
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <version>${lombok.version}</version>
+            <!-- Compile-time only (annotation processor). Shading it into the fat jar also made
+                 jdeps put jdk.compiler/java.compiler/jdk.internal.opt into the bundled runtime. -->
+            <scope>provided</scope>
         </dependency>
         <!-- https://mvnrepository.com/artifact/ch.qos.logback/logback-classic -->
         <dependency>
@@ -167,18 +158,6 @@
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcpkix-jdk18on</artifactId>
             <version>1.86</version>
-        </dependency>
-        <!--https://mvnrepository.com/artifact/org.springframework/spring-websocket -->
-        <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-websocket</artifactId>
-            <version>7.0.9</version>
-        </dependency>
-        <!-- https://mvnrepository.com/artifact/org.springframework/spring-messaging -->
-        <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-messaging</artifactId>
-            <version>7.0.9</version>
         </dependency>
         <!-- https://mvnrepository.com/artifact/io.github.b077as.emojifx/emoji -->
         <dependency>
@@ -203,6 +182,21 @@
             <groupId>io.livekit</groupId>
             <artifactId>livekit-server</artifactId>
             <version>0.17.0</version>
+            <!-- Only its generated protobuf messages (livekit.LivekitRtc / LivekitModels) are used, for
+                 the signaling WebSocket. The server SDK's own stack (Retrofit, two OkHttp versions, two
+                 Kotlin stdlibs, Guava, Jackson, java-jwt…) was never called and only bloated the jar. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- Runtime of the livekit-server protobuf messages (same version the SDK was built with). -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>4.29.4</version>
         </dependency>
         <!-- https://github.com/henkelmax/rnnoise4j/releases/tag/2.1.3 -->
         <dependency>
@@ -215,6 +209,13 @@
             <groupId>com.googlecode.soundlibs</groupId>
             <artifactId>mp3spi</artifactId>
             <version>1.9.5.4</version>
+            <exclusions>
+                <!-- jlayer declares JUnit 3 at compile scope; it was shipped in the app jar. -->
+                <exclusion>
+                    <groupId>junit</groupId>
+                    <artifactId>junit</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <!-- https://mvnrepository.com/artifact/com.github.kwhat/jnativehook -->
         <dependency>
@@ -342,18 +343,6 @@
                     <classifier>linux</classifier>
                 </dependency>
                 <dependency>
-                    <groupId>org.openjfx</groupId>
-                    <artifactId>javafx-media</artifactId>
-                    <version>${javafx.version}</version>
-                    <classifier>win</classifier>
-                </dependency>
-                <dependency>
-                    <groupId>org.openjfx</groupId>
-                    <artifactId>javafx-media</artifactId>
-                    <version>${javafx.version}</version>
-                    <classifier>linux</classifier>
-                </dependency>
-                <dependency>
                     <groupId>dev.onvoid.webrtc</groupId>
                     <artifactId>webrtc-java</artifactId>
                     <version>1.0.2</version>
@@ -405,18 +394,20 @@
                         <option>--add-opens=javafx.controls/javafx.scene.control.skin=ALL-UNNAMED</option>
                         <!-- JEP 472 (JDK 24+): native access via JNI/JNA/webrtc-java now warns
                              unless explicitly granted; will be a hard error in a future JDK.
-                             javafx.graphics/javafx.media are real modules here (module path);
+                             javafx.graphics is a real module here (module path);
                              jnativehook, JNA and webrtc-java load as the unnamed module. -->
-                        <option>--enable-native-access=javafx.graphics,javafx.media,ALL-UNNAMED</option>
+                        <option>--enable-native-access=javafx.graphics,ALL-UNNAMED</option>
                         <!-- Same memory options the installed client is started with
                              (src/jpack/jpack.json "jvmArgs") — keep in sync. -->
                         <option>-Xms32m</option>
                         <option>-Xmx2g</option>
                         <option>-XX:G1PeriodicGCInterval=30000</option>
-                        <option>-XX:MinHeapFreeRatio=10</option>
-                        <option>-XX:MaxHeapFreeRatio=20</option>
                         <option>-XX:ParallelGCThreads=2</option>
                         <option>-XX:ConcGCThreads=1</option>
+                        <option>-XX:MinHeapFreeRatio=10</option>
+                        <option>-XX:MaxHeapFreeRatio=20</option>
+                        <option>-XX:TieredStopAtLevel=1</option>
+                        <option>-XX:ReservedCodeCacheSize=48m</option>
                         <option>-XX:MaxDirectMemorySize=1g</option>
                         <option>-XX:+UseCompactObjectHeaders</option>
                     </options>

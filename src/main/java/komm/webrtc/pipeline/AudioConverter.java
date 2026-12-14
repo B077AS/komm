@@ -46,6 +46,30 @@ public final class AudioConverter {
         return out;
     }
 
+    // ── Allocation-free variants for the 50 frames/s voice path ─────────────────
+
+    /** {@code out[i] = in[i] / 32768} for the first {@code in.length} samples. */
+    public static void shortToFloat(short[] in, float[] out) {
+        for (int i = 0; i < in.length; i++) out[i] = in[i] / 32768.0f;
+    }
+
+    /** Packs {@code len} samples of {@code in} starting at {@code inOff} into little-endian {@code out}. */
+    public static void shortToBytes(short[] in, int inOff, int len, byte[] out) {
+        for (int i = 0; i < len; i++) {
+            short s = in[inOff + i];
+            out[i * 2]     = (byte) s;
+            out[i * 2 + 1] = (byte) (s >> 8);
+        }
+    }
+
+    /** Unpacks little-endian {@code in} into {@code out} starting at {@code outOff} ({@code in.length / 2} samples). */
+    public static void bytesToShort(byte[] in, short[] out, int outOff) {
+        int n = in.length / 2;
+        for (int i = 0; i < n; i++) {
+            out[outOff + i] = (short) ((in[i * 2] & 0xFF) | (in[i * 2 + 1] << 8));
+        }
+    }
+
     /** RMS level of a raw short frame (result in range 0–1). */
     public static float rms(short[] frame) {
         double sum = 0;

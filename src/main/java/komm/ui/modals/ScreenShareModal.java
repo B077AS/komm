@@ -20,6 +20,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.image.Image;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import javafx.scene.layout.*;
 import javafx.util.Duration;
 import komm.App;
@@ -36,10 +38,6 @@ import komm.webrtc.audio.AudioLoopbackCapture;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.*;
 
-import javax.imageio.ImageIO;
-import java.awt.*;
-import java.awt.image.BufferedImage;
-import java.io.*;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.*;
@@ -86,7 +84,7 @@ public class ScreenShareModal extends HBox {
      * shows its own picker dialog when capture starts. The source grid is replaced
      * by an info view, and Start Sharing is enabled immediately.
      */
-    private static final boolean WAYLAND = com.sun.jna.Platform.isLinux()
+    private static final boolean WAYLAND = komm.utils.OS.isLinux()
             && (System.getenv("WAYLAND_DISPLAY") != null
                 || "wayland".equalsIgnoreCase(System.getenv("XDG_SESSION_TYPE")));
 
@@ -105,7 +103,7 @@ public class ScreenShareModal extends HBox {
     // Serializes all WindowCapturer operations — the native object is not thread-safe.
     private final Semaphore windowCapturerSem = new Semaphore(1);
 
-    private Timeline pollTimeline;
+    private komm.ui.utils.FxTicker.Ticker pollTimeline;
 
     public ScreenShareModal(Consumer<SourceSelection> onStart) {
         this.onStart = onStart;
@@ -613,50 +611,26 @@ public class ScreenShareModal extends HBox {
         }
     }
 
+    /** Scales natively (libyuv) to the tile size first, so a capture never exists as a full-size bitmap in Java. */
     private Image videoFrameToFxImage(VideoFrameBuffer frameBuffer) throws Exception {
         int w = frameBuffer.getWidth();
         int h = frameBuffer.getHeight();
         if (w <= 0 || h <= 0) return null;
-
-        BufferedImage full = new BufferedImage(w, h, BufferedImage.TYPE_4BYTE_ABGR);
-        byte[] buf = ((java.awt.image.DataBufferByte) full.getRaster().getDataBuffer()).getData();
-        VideoBufferConverter.convertFromI420(frameBuffer, buf, FourCC.RGBA);
 
         int tileW = 156, tileH = 88;
         double scale = Math.min((double) tileW / w, (double) tileH / h);
         int dstW = Math.max(1, (int) (w * scale));
         int dstH = Math.max(1, (int) (h * scale));
 
-        BufferedImage current = full;
-        int curW = w, curH = h;
-        while (curW > dstW * 2 || curH > dstH * 2) {
-            curW = Math.max(curW / 2, dstW);
-            curH = Math.max(curH / 2, dstH);
-            BufferedImage half = new BufferedImage(curW, curH, BufferedImage.TYPE_4BYTE_ABGR);
-            Graphics2D g2h = half.createGraphics();
-            g2h.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2h.drawImage(current, 0, 0, curW, curH, null);
-            g2h.dispose();
-            current = half;
-        }
-
-        BufferedImage scaled = new BufferedImage(dstW, dstH, BufferedImage.TYPE_4BYTE_ABGR);
-        Graphics2D g2 = scaled.createGraphics();
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-        g2.drawImage(current, 0, 0, dstW, dstH, null);
-        g2.dispose();
-
-        return bufferedImageToFxImage(scaled);
-    }
-
-    private Image bufferedImageToFxImage(BufferedImage bi) {
+        VideoFrameBuffer scaled = frameBuffer.cropAndScale(0, 0, w, h, dstW, dstH);
         try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            ImageIO.write(bi, "png", baos);
-            return new Image(new ByteArrayInputStream(baos.toByteArray()), 0, 0, true, true);
-        } catch (Exception e) {
-            return null;
+            byte[] bgra = new byte[dstW * dstH * 4];
+            VideoBufferConverter.convertFromI420(scaled, bgra, FourCC.ARGB); // ARGB = B,G,R,A in memory
+            WritableImage image = new WritableImage(dstW, dstH);
+            image.getPixelWriter().setPixels(0, 0, dstW, dstH, PixelFormat.getByteBgraInstance(), bgra, 0, dstW * 4);
+            return image;
+        } finally {
+            scaled.release();
         }
     }
 
@@ -892,8 +866,8 @@ public class ScreenShareModal extends HBox {
     // ── Window watcher ────────────────────────────────────────────────────────
 
     private void startWindowWatcher() {
-        pollTimeline = new Timeline(new KeyFrame(Duration.seconds(2), e -> refreshWindowList()));
-        pollTimeline.setCycleCount(Animation.INDEFINITE);
+        // Not a Timeline: a playing animation keeps JavaFX pulsing every frame while the modal is open.
+        pollTimeline = komm.ui.utils.FxTicker.every(java.time.Duration.ofSeconds(2), this::refreshWindowList);
         pollTimeline.play();
     }
 

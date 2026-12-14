@@ -1,6 +1,6 @@
 package komm.webrtc.pipeline;
 
-import com.sun.jna.Platform;
+import komm.utils.OS;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.sound.sampled.*;
@@ -32,7 +32,7 @@ public class MicCapture implements AutoCloseable {
     public static final AudioFormat FORMAT = new AudioFormat(
             48_000, 16, 1, true, false); // 48 kHz, 16-bit, mono, signed, little-endian
 
-    private static final boolean IS_LINUX = Platform.isLinux();
+    private static final boolean IS_LINUX = OS.isLinux();
 
     // ALSA plugin names that appear as capture mixers on Linux but are not useful
     // user-selectable inputs. "hw:" prefix names are also skipped — "plughw:" variants
@@ -46,6 +46,9 @@ public class MicCapture implements AutoCloseable {
     private static final int FRAME_BYTES   = FRAME_SAMPLES * 2;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    /** Frames handed back by the consumer (see recycle), reused instead of allocating one per 20 ms. */
+    private final java.util.concurrent.ArrayBlockingQueue<short[]> freeFrames =
+            new java.util.concurrent.ArrayBlockingQueue<>(32);
     private Thread captureThread;
     private TargetDataLine line;
 
@@ -217,9 +220,16 @@ public class MicCapture implements AutoCloseable {
                 for (short s : samples) { double n = s / 32768.0; sum += n * n; }
                 levelRms = (float) Math.sqrt(sum / FRAME_SAMPLES);
 
-                // Deliver copy to pipeline (clone avoids race if pipeline is slow)
+                // Deliver a copy to the pipeline (avoids a race if the pipeline is slow). The
+                // copy comes from a small pool the pipeline refills via recycle(), so the
+                // steady state allocates nothing.
                 Consumer<short[]> cb = frameCallback;
-                if (cb != null) cb.accept(samples.clone());
+                if (cb != null) {
+                    short[] copy = freeFrames.poll();
+                    if (copy == null) copy = new short[FRAME_SAMPLES];
+                    System.arraycopy(samples, 0, copy, 0, FRAME_SAMPLES);
+                    cb.accept(copy);
+                }
 
             } catch (Exception e) {
                 if (running.get()) {
@@ -234,6 +244,11 @@ public class MicCapture implements AutoCloseable {
     }
 
     public boolean isRunning() { return running.get(); }
+
+    /** Hands a delivered frame back for reuse once its consumer is done with it. */
+    public void recycle(short[] frame) {
+        if (frame != null && frame.length == FRAME_SAMPLES) freeFrames.offer(frame);
+    }
 
     @Override
     public void close() { stop(); }
