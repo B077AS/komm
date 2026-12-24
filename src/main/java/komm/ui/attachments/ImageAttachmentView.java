@@ -27,19 +27,18 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.Base64;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
  * The bubble for an image attachment.
  *
- * <p>The server delivers the picture inline as base64 ({@code file64}). Keeping that string
+ * <p>The picture is downloaded when the bubble is first shown. Servers that predate that deliver
+ * it inline as base64 ({@code file64}) instead. Keeping that string
  * on the payload pins every picture of the loaded history on the heap, and decoding it on
  * the FX thread each time the row scrolls into view stalls scrolling. So:
  * <ul>
- *   <li>the first time the bubble is shown, the bytes are moved to the on-disk
+ *   <li>the first time the bubble is shown, inline bytes are moved to the on-disk
  *       {@link MediaStore} and {@code file64} is released;</li>
  *   <li>the picture is decoded off the FX thread at display size and kept in the bounded
  *       {@link MediaImages} cache, so scrolling back shows it instantly;</li>
@@ -53,16 +52,13 @@ final class ImageAttachmentView {
     private static final double IMG_W = 320, IMG_H = 240;
     private static final double VIEWER_W = 800, VIEWER_H = 600;
 
-    /** Messages whose inline image was moved to disk — they must still render as an image, not a file chip. */
-    private static final Set<UUID> OFFLOADED = ConcurrentHashMap.newKeySet();
-
     private ImageAttachmentView() {
     }
 
-    /** Whether {@code msg} carries (or carried) an inline picture this class can show. */
+    /** Whether {@code msg} has a picture: inline, or one that can be downloaded. */
     static boolean canShow(MessageReceivedPayload msg) {
         if (msg.getFileType() == null || !msg.getFileType().startsWith("image/")) return false;
-        return hasInline(msg) || (msg.getMessageId() != null && OFFLOADED.contains(msg.getMessageId()));
+        return hasInline(msg) || msg.getMessageId() != null;
     }
 
     /**
@@ -81,7 +77,6 @@ final class ImageAttachmentView {
             if (!MediaStore.put(key, bytes)) return false;
             int[] size = ImageProbe.size(bytes);
             if (size != null) MediaImages.rememberSize(key, size[0], size[1]);
-            OFFLOADED.add(messageId);
             return true;
         } catch (RuntimeException e) {
             return false;
@@ -195,7 +190,6 @@ final class ImageAttachmentView {
         if (inline != null && !inline.isBlank()) {
             byte[] bytes = Base64.getDecoder().decode(inline);
             if (key != null && MediaStore.put(key, bytes)) {
-                OFFLOADED.add(msg.getMessageId());
                 Platform.runLater(() -> {
                     if (msg.getFile64() == inline) msg.setFile64(null);
                 });

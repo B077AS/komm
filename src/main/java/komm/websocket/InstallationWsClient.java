@@ -89,7 +89,9 @@ public class InstallationWsClient implements WsConnection.Listener {
             // Host verification: installations sit on bare IPs; the hub-CA trust manager in
             // sslContext checks the hub-signed identity instead (same as the REST client).
             WsConnection.connect(URI.create(baseUrl + "/ws"), sslContext,
-                    Map.of("Authorization", "Bearer " + accessToken), this);
+                    Map.of("Authorization", "Bearer " + accessToken,
+                            // Pictures are downloaded when shown, instead of arriving inside the messages.
+                            "X-Komm-Images", "fetch"), this);
         } catch (Exception e) {
             throw new RuntimeException("Failed to connect to installation WS: " + e.getMessage(), e);
         }

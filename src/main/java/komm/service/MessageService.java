@@ -93,7 +93,7 @@ public class MessageService {
             try {
                 MessageWindowResponse window = tokenManager.executeWithRetry(() -> {
                     StringBuilder endpoint = new StringBuilder("/api/channels/")
-                            .append(channelId).append("/messages?limit=").append(limit);
+                            .append(channelId).append("/messages?images=fetch&limit=").append(limit);
                     switch (mode) {
                         case BEFORE -> endpoint.append("&before=").append(anchorId);
                         case AFTER -> endpoint.append("&after=").append(anchorId);
