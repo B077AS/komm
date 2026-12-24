@@ -31,6 +31,15 @@ public class HttpStatusException extends RuntimeException {
         return msg != null ? msg : t.getClass().getSimpleName();
     }
 
+    /**
+     * A 404/405 from Spring itself (no such route: a server older than the endpoint) rather than from the endpoint. The
+     * servers' own errors carry a {@code message}, the framework's default error body doesn't.
+     */
+    public boolean isMissingEndpoint() {
+        if (statusCode != 404 && statusCode != 405) return false;
+        return responseBody == null || !responseBody.contains("\"message\"");
+    }
+
     public boolean isExpiredToken() {
         return statusCode == 401 && 
                responseBody != null &&
