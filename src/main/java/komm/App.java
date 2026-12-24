@@ -50,6 +50,7 @@ import komm.ui.avatar.AvatarCache;
 import komm.ui.pages.HomePage;
 import komm.ui.pages.LoginPage;
 import komm.ui.pages.ServerPage;
+import komm.ui.sections.ChannelSection;
 import komm.ui.utils.WindowChrome;
 import komm.utils.AppConfig;
 import komm.utils.GlobalHotkeyManager;
@@ -375,6 +376,7 @@ public class App extends Application {
                             permissionManager.getEffectivePermissions());
                 }
                 permissionManager.clear();
+                sp.getChannelSection().setPermissionsLoaded(false);
             }
         }
 
@@ -382,14 +384,16 @@ public class App extends Application {
         stackPane.getChildren().add(node);
 
         if (node instanceof ServerPage sp) {
-            // Auto-start loading for pages reached without going through connectToServer
-            if (sp.getChannelSection().getLoadChannelsService().getState() == Worker.State.READY) {
-                sp.getChannelSection().startLoading();
-            }
+            ChannelSection channels = sp.getChannelSection();
             sp.getChatSection().notifyPageResumed();
-            // Permissions were cleared when we left this server page. Re-fetch them now
-            // so that channel-join checks work correctly on a cached (resumed) page.
-            sp.getChannelSection().reloadPermissions();
+            switch (channels.getLoadChannelsService().getState()) {
+                // Auto-start loading for pages reached without going through connectToServer
+                case READY -> channels.startLoading();
+                case SCHEDULED, RUNNING -> { } // brings the permissions along
+                // Permissions were cleared when we left this server page. Re-fetch them now
+                // so that channel-join checks work correctly on a cached (resumed) page.
+                default -> { if (!channels.isPermissionsLoaded()) channels.reloadPermissions(); }
+            }
         }
     }
 

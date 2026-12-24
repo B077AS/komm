@@ -36,6 +36,7 @@ import komm.websocket.messages.UserSessionEntry;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.MoveMemberPayload;
 import lombok.Getter;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.*;
@@ -54,7 +55,10 @@ import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
 import komm.App;
 import komm.api.InstallationConnection;
+import komm.api.tls.HubCaTrust;
+import komm.model.dto.response.ServerOverviewResponse;
 import komm.model.permissions.Permission;
+import komm.model.permissions.PermissionManager;
 import komm.ui.customnodes.CustomNotification;
 import komm.ui.pages.HomePage;
 import komm.ui.utils.IconColorUtil;
@@ -92,29 +96,16 @@ public class ChannelSection extends VBox {
     private final Service<Void> reloadPermissionsService = new Service<>() {
         @Override
         protected Task<Void> createTask() {
+            List<UUID> shownChannels = channelBoxes.values().stream().map(ChannelCard::getChannel)
+                    .filter(c -> c.getChannelType() == ChannelSummary.ChannelType.TEXT
+                            || c.getChannelType() == ChannelSummary.ChannelType.VOICE)
+                    .map(ChannelSummary::getChannelId).toList();
             return new Task<>() {
                 @Override
                 protected Void call() {
                     try {
-                        var installConn = App.getServices().installation(); // throws IllegalStateException if not yet connected
-                        var permSummary = installConn.getInstallationPermissionService().getServerPermissions();
-                        App.getPermissionManager().load(permSummary, server.getRole());
-
-                        var permSvc = installConn.getChannelPermissionService();
-                        for (UUID channelId : channelBoxes.keySet()) {
-                            ChannelCard c = channelBoxes.get(channelId);
-                            if (c != null) {
-                                ChannelSummary.ChannelType t = c.getChannel().getChannelType();
-                                if (t == ChannelSummary.ChannelType.SPACER
-                                        || t == ChannelSummary.ChannelType.DIVIDER
-                                        || t == ChannelSummary.ChannelType.TITLE
-                                        || t == ChannelSummary.ChannelType.CLOCK) continue;
-                            }
-                            try {
-                                var chPerms = permSvc.getChannelPermissions(channelId);
-                                if (chPerms != null) App.getPermissionManager().updateChannelOverrides(chPerms);
-                            } catch (Exception ignored) {}
-                        }
+                        var overviewService = App.getServices().installation().getServerOverviewService(); // throws IllegalStateException if not yet connected
+                        applyPermissions(overviewService.getPermissions(shownChannels));
                     } catch (IllegalStateException ignored) {
                         // Installation not connected yet — loadChannelsService will load permissions once it finishes
                     } catch (Exception e) {
@@ -132,43 +123,31 @@ public class ChannelSection extends VBox {
             return new Task<>() {
                 @Override
                 protected Map<UUID, ChannelCard> call() throws Exception {
+                    if (server.isTlsEnabled()) HubCaTrust.preload();
                     String ticket = App.getServices().hub().getServerService()
                             .requestServerTicket(server.getServerId());
                     App.getServices().setInstallation(new InstallationConnection(server, ticket));
                     App.getAvatarCache().invalidate();
 
-                    // Load permissions for this server
-                    try {
-                        var permSummary = App.getServices().installation()
-                                .getInstallationPermissionService().getServerPermissions();
-                        App.getPermissionManager().load(permSummary, server.getRole());
-                    } catch (Exception e) {
-                        App.getPermissionManager().loadDefaults(server.getRole());
-                    }
+                    // After the WebSocket is open, so nothing that changes from here on is missed.
+                    ServerOverviewResponse overview = App.getServices().installation()
+                            .getServerOverviewService().getOverview();
+                    applyPermissions(overview);
+                    App.getBotRoster().reset(overview.getBots());
+                    if (overview.getChannels() == null) return new HashMap<>();
 
-                    Map<UUID, ChannelSummary> channelsMap = App.getServices().installation()
-                            .getChannelService().getChannels();
-                    if (channelsMap == null) return new HashMap<>();
+                    Map<UUID, List<UserSessionEntry>> voiceUsers =
+                            overview.getVoiceUsers() != null ? overview.getVoiceUsers() : Map.of();
+                    // Names and pictures of everyone in voice, in one request
+                    App.getAvatarCache().resolveAll(voiceUsers.values().stream().flatMap(List::stream)
+                            .map(UserSessionEntry::getUserId).toList()).join();
 
-                    try {
-                        App.getBotRoster().reset(App.getServices().installation().getBotService().getBots());
-                    } catch (Exception e) {
-                        App.getBotRoster().reset(java.util.List.of());
-                    }
-
-                    var permSvc = App.getServices().installation().getChannelPermissionService();
                     Map<UUID, ChannelCard> result = new HashMap<>();
                     UUID currentVoiceChannelId = App.getWebrtcRoomClient() != null
                             ? App.getWebrtcRoomClient().getCurrentChannelId() : null;
-                    for (Map.Entry<UUID, ChannelSummary> entry : channelsMap.entrySet()) {
+                    for (Map.Entry<UUID, ChannelSummary> entry : overview.getChannels().entrySet()) {
                         ChannelCard card = new ChannelCard(entry.getValue(), server);
-
-                        ChannelSummary.ChannelType t = entry.getValue().getChannelType();
-                        boolean isVoice = t == ChannelSummary.ChannelType.VOICE;
-                        boolean isDecoration = t == ChannelSummary.ChannelType.SPACER
-                                || t == ChannelSummary.ChannelType.DIVIDER
-                                || t == ChannelSummary.ChannelType.TITLE
-                                || t == ChannelSummary.ChannelType.CLOCK;
+                        boolean isVoice = entry.getValue().getChannelType() == ChannelSummary.ChannelType.VOICE;
 
                         // Hydrate unread state from the server. Voice channels only show it if
                         // we're currently connected to that channel's call, mirroring the live rule.
@@ -177,31 +156,15 @@ public class ChannelSection extends VBox {
                             card.showNotificationDot();
                         }
 
-                        if (!isDecoration) {
-                            try {
-                                var chPerms = permSvc.getChannelPermissions(entry.getKey());
-                                if (chPerms != null) App.getPermissionManager().updateChannelOverrides(chPerms);
-                            } catch (Exception ignored) {
-                            }
-                        }
-
-                        if (isVoice) {
-                            List<UserSessionEntry> users = App.getServices().installation()
-                                    .getChannelService().getConnectedUsers(entry.getKey());
-                            if (users != null) {
-                                for (UserSessionEntry user : users) {
-                                    ChannelUserSummary summary = App.getServices().hub()
-                                            .getUserService().getChannelUserSummary(user.getUserId());
-                                    summary.setMicEnabled(user.isMicEnabled());
-                                    summary.setSpeakerEnabled(user.isSpeakerEnabled());
-                                    summary.setScreenSharingEnabled(user.isScreenSharingEnabled());
-                                    summary.setServerMicEnabled(user.isServerMicEnabled());
-                                    summary.setServerSpeakerEnabled(user.isServerSpeakerEnabled());
-                                    summary.setPokesEnabled(user.isPokesEnabled());
-                                    card.addConnectedUser(summary);
-                                }
-                            }
-
+                        for (UserSessionEntry user : voiceUsers.getOrDefault(entry.getKey(), List.of())) {
+                            ChannelUserSummary summary = voiceUserSummary(user.getUserId());
+                            summary.setMicEnabled(user.isMicEnabled());
+                            summary.setSpeakerEnabled(user.isSpeakerEnabled());
+                            summary.setScreenSharingEnabled(user.isScreenSharingEnabled());
+                            summary.setServerMicEnabled(user.isServerMicEnabled());
+                            summary.setServerSpeakerEnabled(user.isServerSpeakerEnabled());
+                            summary.setPokesEnabled(user.isPokesEnabled());
+                            card.addConnectedUser(summary);
                         }
                         result.put(entry.getKey(), card);
                     }
@@ -210,6 +173,37 @@ public class ChannelSection extends VBox {
             };
         }
     };
+
+    /** Whether the {@link PermissionManager} holds this server's permissions; leaving the page clears them. */
+    @Getter
+    @Setter
+    private volatile boolean permissionsLoaded;
+
+    /** Unknown permissions become the role's defaults and are asked for again the next time the page is shown. */
+    private void applyPermissions(ServerOverviewResponse overview) {
+        PermissionManager manager = App.getPermissionManager();
+        boolean known = overview.getPermissions() != null;
+        // Before loading: leaving the page meanwhile must not end as "loaded" with nothing in the manager.
+        permissionsLoaded = known;
+        if (known) manager.load(overview.getPermissions(), server.getRole());
+        else manager.loadDefaults(server.getRole());
+        if (overview.getChannelPermissions() != null) {
+            overview.getChannelPermissions().forEach(manager::updateChannelOverrides);
+        }
+    }
+
+    private static ChannelUserSummary voiceUserSummary(UUID userId) throws Exception {
+        AvatarCache.CachedUser cached = App.getAvatarCache().getIfPresent(userId);
+        if (cached == null) return App.getServices().hub().getUserService().getChannelUserSummary(userId);
+        return ChannelUserSummary.builder().userId(userId).username(cached.username()).avatar(cached.avatar()).build();
+    }
+
+    private void syncHomePermissions() {
+        if (App.getCachedHomePage() != null) {
+            App.getCachedHomePage().syncServerPermissions(
+                    server.getServerId(), App.getPermissionManager().getEffectivePermissions());
+        }
+    }
 
     public ChannelSection(ServerSummary server) {
         this.server = server;
@@ -289,6 +283,7 @@ public class ChannelSection extends VBox {
                 menuButton.getItems().clear();
                 buildMenuItems(menuButton);
             });
+            if (permissionsLoaded) Platform.runLater(this::syncHomePermissions);
         });
 
         loadChannelsService.setOnFailed(e ->
@@ -298,10 +293,7 @@ public class ChannelSection extends VBox {
         reloadPermissionsService.setOnSucceeded(e -> {
             menuButton.getItems().clear();
             buildMenuItems(menuButton);
-            if (App.getCachedHomePage() != null) {
-                App.getCachedHomePage().syncServerPermissions(
-                        server.getServerId(), App.getPermissionManager().getEffectivePermissions());
-            }
+            syncHomePermissions();
         });
     }
 

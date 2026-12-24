@@ -9,6 +9,7 @@ import komm.service.ChannelService;
 import komm.service.InstallationPermissionService;
 import komm.service.MemberService;
 import komm.service.MessageService;
+import komm.service.ServerOverviewService;
 import komm.service.SoundboardService;
 import komm.websocket.InstallationWsClient;
 import lombok.Getter;
@@ -29,6 +30,7 @@ public class InstallationConnection {
     private final SoundboardService soundboardService;
     private final MemberService memberService;
     private final BotService botService;
+    private final ServerOverviewService serverOverviewService;
     /** Hub-CA trust for this installation's https/wss endpoints; null when it serves plain http/ws. */
     private final javax.net.ssl.SSLContext sslContext;
     /**
@@ -68,6 +70,8 @@ public class InstallationConnection {
         this.soundboardService = new SoundboardService(httpClient, tokenManager);
         this.memberService = new MemberService(httpClient, tokenManager);
         this.botService = new BotService(httpClient, tokenManager);
+        this.serverOverviewService = new ServerOverviewService(httpClient, tokenManager, channelService,
+                channelPermissionService, installationPermissionService, botService);
     }
 
     public void close() {
