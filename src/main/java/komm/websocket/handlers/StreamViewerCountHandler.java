@@ -7,6 +7,7 @@ import komm.App;
 import komm.api.json.GsonProvider;
 import komm.ui.pages.ServerPage;
 import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.StreamViewerCountPayload;
@@ -38,8 +39,11 @@ public class StreamViewerCountHandler implements WsInboundMessageHandler {
         if (isOwnStream) lastOwnViewerCount = count;
 
         Platform.runLater(() -> {
-            if (newWatcher) NotificationSounds.play(NotificationSounds.STREAM_WATCH_STARTED, 0.5);
-            else if (watcherLeft) NotificationSounds.play(NotificationSounds.STREAM_WATCH_ENDED, 0.5);
+            if (newWatcher) NotificationSounds.playRoomEvent(Sound.VIEWER_JOIN);
+            // The count also drops to 0 when we end the share ourselves; that has its own sound.
+            else if (watcherLeft && App.getWebrtcRoomClient() != null && App.getWebrtcRoomClient().isScreenSharing()) {
+                NotificationSounds.playRoomEvent(Sound.VIEWER_LEAVE);
+            }
 
             ServerPage page = App.getCachedServerPage();
             if (page != null) {

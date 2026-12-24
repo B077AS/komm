@@ -46,6 +46,8 @@ import javafx.scene.layout.VBox;
 import komm.App;
 import komm.model.dto.summary.ChannelUserSummary;
 import komm.model.permissions.Permission;
+import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.ui.modals.CreateChannelModal;
 
 @Slf4j
@@ -453,7 +455,7 @@ public class ChannelCard extends VBox {
             if (!isConnected) {
                 attemptJoinVoiceChannel();
             } else {
-                disconnectFromVoiceChannel();
+                disconnectFromVoiceChannel(false);
             }
         });
     }
@@ -465,14 +467,16 @@ public class ChannelCard extends VBox {
                     "You don't have permission to join this channel.",
                     new FontIcon(MaterialDesignC.CLOSE))
                     .showNotification();
+            NotificationSounds.play(Sound.ERROR);
             return;
         }
         // Explicitly leave the current voice channel before joining a new one so
         // the server receives CHANNEL_LEAVE and can enforce VIEW_CHANNEL on the
         // channel being left. connectToChannel tears down WebRTC internally but
         // does not send the app-level leave message.
+        // No hang-up sound: the new channel's connect sound follows right away.
         if (currentlyConnected != null) {
-            currentlyConnected.disconnectFromVoiceChannel();
+            currentlyConnected.disconnectFromVoiceChannel(true);
         }
         App.webrtcRoomClient.connectToChannel(
                 server.getServerId(),
@@ -481,9 +485,9 @@ public class ChannelCard extends VBox {
         onJoinPending();
     }
 
-    private void disconnectFromVoiceChannel() {
+    private void disconnectFromVoiceChannel(boolean silent) {
         try {
-            App.webrtcRoomClient.disconnectFromChannel();
+            App.webrtcRoomClient.disconnectFromChannel(silent);
             updateConnectedState(false);
             removeConnectedUser(App.getUser().getUserId());
             speakingOffTimers.values().forEach(f -> f.cancel(false));
@@ -636,6 +640,7 @@ public class ChannelCard extends VBox {
                 reason != null ? reason : "Failed to join channel.",
                 new FontIcon(MaterialDesignC.CLOSE))
                 .showNotification();
+        NotificationSounds.play(Sound.ERROR);
     }
 
     /** Called on the FX thread from {@link komm.websocket.handlers.ChannelJoinDeniedHandler}. */
@@ -759,6 +764,11 @@ public class ChannelCard extends VBox {
         return currentlyConnected != null ? currentlyConnected.channel.getChannelId() : null;
     }
 
+    public boolean isUserScreenSharing(UUID userId) {
+        ConnectedUserCard card = userCards.get(userId);
+        return card != null && card.isScreenSharing();
+    }
+
     public boolean isUserConnected(UUID userId) {
         return userCards.containsKey(userId);
     }
@@ -767,7 +777,7 @@ public class ChannelCard extends VBox {
     public static void disconnectIfConnectedTo(UUID channelId) {
         if (currentlyConnected != null
                 && channelId.equals(currentlyConnected.channel.getChannelId())) {
-            currentlyConnected.disconnectFromVoiceChannel();
+            currentlyConnected.disconnectFromVoiceChannel(false);
         }
     }
 

@@ -8,6 +8,8 @@ import komm.AppState;
 import komm.api.json.GsonProvider;
 import komm.model.dto.summary.MainUserSummary.UserStatus;
 import komm.ui.customnodes.PokeNotificationWindow;
+import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.PokeReceivedPayload;
@@ -32,9 +34,10 @@ public class PokeReceivedHandler implements WsInboundMessageHandler {
             String username = (cu != null && cu.username() != null)
                     ? cu.username()
                     : p.getSenderUsername();
-            Platform.runLater(() ->
-                    new PokeNotificationWindow(p.getSenderUserId(), username, p.getMessage()).show()
-            );
+            Platform.runLater(() -> {
+                NotificationSounds.play(Sound.POKE);
+                new PokeNotificationWindow(p.getSenderUserId(), username, p.getMessage()).show();
+            });
         });
     }
 }

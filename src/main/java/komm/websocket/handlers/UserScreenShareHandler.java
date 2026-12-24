@@ -7,6 +7,7 @@ import komm.App;
 import komm.api.json.GsonProvider;
 import komm.ui.cards.ChannelCard;
 import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.UserScreenSharePayload;
@@ -30,25 +31,21 @@ public class UserScreenShareHandler implements WsInboundMessageHandler {
         UUID userId = p.getUserId();
 
         Platform.runLater(() -> {
-            App.getCachedServerPage()
-                    .getChannelSection()
-                    .getChannelBoxes()
-                    .values()
-                    .forEach(box -> box.setUserScreenSharing(userId, p.isSharing()));
+            var channelBoxes = App.getCachedServerPage().getChannelSection().getChannelBoxes();
 
             // Heard by everyone currently in the same voice channel as the streamer
             // (including the streamer themselves, since they're a connected member
-            // of their own channel too) — not the whole server.
-            if (p.isSharing()) {
-                UUID myChannelId = App.getWebrtcRoomClient() != null
-                        ? App.getWebrtcRoomClient().getCurrentChannelId() : null;
-                if (myChannelId == null) return;
-                ChannelCard myChannelCard = App.getCachedServerPage()
-                        .getChannelSection().getChannelBoxes().get(myChannelId);
-                if (myChannelCard != null && myChannelCard.isUserConnected(userId)) {
-                    NotificationSounds.play(NotificationSounds.STREAM_STARTED, 0.5);
-                }
-            }
+            // of their own channel too) — not the whole server. Only a real change counts:
+            // the state is sent again when a running share is re-published.
+            UUID myChannelId = App.getWebrtcRoomClient() != null
+                    ? App.getWebrtcRoomClient().getCurrentChannelId() : null;
+            ChannelCard myChannelCard = myChannelId != null ? channelBoxes.get(myChannelId) : null;
+            boolean changed = myChannelCard != null && myChannelCard.isUserConnected(userId)
+                    && myChannelCard.isUserScreenSharing(userId) != p.isSharing();
+
+            channelBoxes.values().forEach(box -> box.setUserScreenSharing(userId, p.isSharing()));
+
+            if (changed) NotificationSounds.playRoomEvent(p.isSharing() ? Sound.STREAM_START : Sound.STREAM_STOP);
         });
     }
 }

@@ -7,6 +7,7 @@ import komm.App;
 import komm.api.json.GsonProvider;
 import komm.model.dto.summary.ChannelUserSummary;
 import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.UserJoinedChannelPayload;
@@ -74,9 +75,9 @@ public class UserJoinedChannelHandler implements WsInboundMessageHandler {
                     card.addConnectedUser(user);
                     if (isSelf) {
                         card.onJoinConfirmed();
-                        NotificationSounds.play(NotificationSounds.CHANNEL_JOIN, 0.8);
+                        NotificationSounds.play(Sound.VOICE_CONNECT);
                     } else if (channelId.equals(desiredChannelId)) {
-                        NotificationSounds.play(NotificationSounds.CHANNEL_JOIN, 0.8);
+                        NotificationSounds.playRoomEvent(Sound.USER_JOIN);
                     }
                 });
 

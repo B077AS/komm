@@ -11,6 +11,8 @@ import javafx.concurrent.Service;
 import javafx.concurrent.Task;
 import komm.model.dto.summary.MainUserSummary;
 import komm.model.dto.summary.MainUserSummary.UserStatus;
+import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.UserDeafenedPayload;
 import komm.websocket.messages.payloads.UserMutedPayload;
@@ -142,6 +144,24 @@ public class AppState {
     }
 
     // ── Audio control ─────────────────────────────────────────────────────────
+
+    /** The user pressed mute (button or hotkey): flips the microphone and plays the sound for it. */
+    public static void toggleMic() {
+        boolean wasDeafened = !speakerEnabledProp.get();
+        boolean before = micEnabledProp.get();
+        applyMicEnabled(!before);
+        if (micEnabledProp.get() == before) return; // server-muted: nothing happened
+        if (before) NotificationSounds.play(Sound.MUTE);
+        else NotificationSounds.play(wasDeafened ? Sound.UNDEAFEN : Sound.UNMUTE);
+    }
+
+    /** The user pressed deafen (button or hotkey): flips the speaker and plays the sound for it. */
+    public static void toggleSpeaker() {
+        boolean before = speakerEnabledProp.get();
+        applySpeakerEnabled(!before);
+        if (speakerEnabledProp.get() == before) return; // server-deafened: nothing happened
+        NotificationSounds.play(before ? Sound.DEAFEN : Sound.UNDEAFEN);
+    }
 
     /**
      * Enable or disable the microphone.

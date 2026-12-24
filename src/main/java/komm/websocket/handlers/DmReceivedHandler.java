@@ -8,6 +8,7 @@ import komm.AppState;
 import komm.api.json.GsonProvider;
 import komm.model.dto.summary.MainUserSummary.UserStatus;
 import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.utils.UserSettings;
 import komm.ui.avatar.AvatarCache;
 import komm.ui.customnodes.CustomNotification;
@@ -56,7 +57,11 @@ public class DmReceivedHandler implements WsInboundMessageHandler {
             if (!UserSettings.getInstance().isDmNotificationsEnabled()) return;
             if (AppState.userStatusProperty().get() == UserStatus.DO_NOT_DISTURB) return;
 
-            if (isViewing) return;
+            if (isViewing) {
+                // Open conversation, but looking at another app: sound only, like channels.
+                if (!App.isWindowFocused()) NotificationSounds.play(Sound.MESSAGE);
+                return;
+            }
 
             // Derive preview from the payload
             final String preview;
@@ -74,7 +79,7 @@ public class DmReceivedHandler implements WsInboundMessageHandler {
             App.getAvatarCache().resolve(senderId).thenAccept(cu -> {
                 String senderName = cu != null && cu.username() != null ? cu.username() : "New message";
                 Platform.runLater(() -> {
-                    NotificationSounds.play(NotificationSounds.MESSAGE_RECEIVED, 0.5);
+                    NotificationSounds.play(Sound.MESSAGE);
                     new CustomNotification(senderName, preview, senderId)
                         .withOnClick(() -> {
                             if (App.getCurrentPage() instanceof HomePage hp) {

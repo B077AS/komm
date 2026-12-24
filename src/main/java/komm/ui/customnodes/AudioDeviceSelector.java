@@ -115,9 +115,9 @@ public class AudioDeviceSelector extends HBox {
 
     private void onToggle() {
         if (deviceType == AudioDeviceType.INPUT) {
-            AppState.applyMicEnabled(!enabled);
+            AppState.toggleMic();
         } else {
-            AppState.applySpeakerEnabled(!enabled);
+            AppState.toggleSpeaker();
         }
     }
 
