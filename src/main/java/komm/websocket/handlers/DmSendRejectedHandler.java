@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import javafx.application.Platform;
 import komm.api.json.GsonProvider;
 import komm.ui.customnodes.CustomNotification;
+import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.DmSendRejectedPayload;
@@ -26,6 +28,7 @@ public class DmSendRejectedHandler implements WsInboundMessageHandler {
         String title = p.getTitle() != null ? p.getTitle() : "Message not delivered";
         String description = p.getDescription() != null
                 ? p.getDescription() : "Your message could not be delivered.";
+        NotificationSounds.play(Sound.ERROR);
         Platform.runLater(() -> new CustomNotification(
                 title, description, new FontIcon(MaterialDesignM.MESSAGE_ALERT_OUTLINE)).showNotification());
     }

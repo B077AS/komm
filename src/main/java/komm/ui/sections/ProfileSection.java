@@ -422,11 +422,11 @@ public class ProfileSection extends VBox {
     }
 
     private void onMicToggle() {
-        AppState.applyMicEnabled(!AppState.micEnabledProperty().get());
+        AppState.toggleMic();
     }
 
     private void onSpeakerToggle() {
-        AppState.applySpeakerEnabled(!AppState.speakerEnabledProperty().get());
+        AppState.toggleSpeaker();
     }
 
     private void updateToggleButtonState(Button button, boolean enabled, Ikon onIcon, Ikon offIcon) {

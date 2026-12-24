@@ -43,7 +43,6 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 import komm.api.ServiceContainer;
 import komm.model.dto.summary.MainUserSummary;
-import komm.utils.NotificationSounds;
 import komm.model.dto.summary.ServerSummary;
 import komm.model.permissions.PermissionManager;
 import komm.ui.avatar.AvatarCache;
@@ -164,9 +163,9 @@ public class App extends Application {
             GlobalHotkeyManager hkm = GlobalHotkeyManager.getInstance();
             hkm.loadBindings();
             hkm.setMuteAction(() ->
-                    Platform.runLater(() -> AppState.applyMicEnabled(!AppState.micEnabledProperty().get())));
+                    Platform.runLater(() -> AppState.toggleMic()));
             hkm.setDeafenAction(() ->
-                    Platform.runLater(() -> AppState.applySpeakerEnabled(!AppState.speakerEnabledProperty().get())));
+                    Platform.runLater(() -> AppState.toggleSpeaker()));
         } else {
             GlobalHotkeyManager.getInstance().clearBindings();
         }
@@ -247,6 +246,7 @@ public class App extends Application {
         // WebRTC is NOT started here any more: WebrtcRoomClient starts its engine on the first voice
         // join or mic test and releases it again after a while out of voice (see ensureStarted).
         initializeGlobalHotkeys();
+        komm.utils.NotificationSounds.warmUp();
     }
 
     public static void startWebSocket() {
@@ -349,8 +349,12 @@ public class App extends Application {
     }
 
     public static void disconnectFromVoice() {
+        disconnectFromVoice(false);
+    }
+
+    private static void disconnectFromVoice(boolean silent) {
         if (webrtcRoomClient != null && webrtcRoomClient.isInChannel()) {
-            webrtcRoomClient.disconnectFromChannel();
+            webrtcRoomClient.disconnectFromChannel(silent);
         }
     }
 
@@ -654,7 +658,7 @@ public class App extends Application {
         try {
             shutdownStep(App::exitStreamFullscreen, "exit stream fullscreen");
             shutdownStep(komm.ui.screenshare.StreamPopOutWindow::closeAll, "close pop-out windows");
-            shutdownStep(App::disconnectFromVoice, "disconnect from voice");
+            shutdownStep(() -> disconnectFromVoice(true), "disconnect from voice");
             shutdownStep(App::stopWebRTC, "stop WebRTC");
             shutdownStep(App::stopWebSocket, "stop WebSocket");
             shutdownStep(() -> GlobalHotkeyManager.getInstance().stop(), "stop global hotkeys");

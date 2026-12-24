@@ -277,6 +277,10 @@ public class ConnectedUserCard extends HBox {
         }
     }
 
+    public boolean isScreenSharing() {
+        return user.isScreenSharingEnabled();
+    }
+
     public void setScreenSharing(boolean screenShareEnabled) {
         user.setScreenSharingEnabled(screenShareEnabled);
         setIconVisible(shareIcon, screenShareEnabled);

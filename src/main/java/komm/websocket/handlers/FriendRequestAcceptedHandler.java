@@ -7,6 +7,10 @@ import komm.App;
 import komm.api.json.GsonProvider;
 import komm.ui.customnodes.CustomNotification;
 import komm.ui.pages.HomePage;
+import komm.model.dto.summary.MainUserSummary.UserStatus;
+import komm.AppState;
+import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.FriendRequestAcceptedPayload;
@@ -33,6 +37,9 @@ public class FriendRequestAcceptedHandler implements WsInboundMessageHandler {
                     p.getAddresseeUsername() + " is now your friend!",
                     new FontIcon(Feather.USER_CHECK)
             ).showNotification();
+            if (AppState.userStatusProperty().get() != UserStatus.DO_NOT_DISTURB) {
+                NotificationSounds.play(Sound.FRIEND_ACCEPTED);
+            }
 
             // Update friends section
             HomePage home = App.getCachedHomePage();

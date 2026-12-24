@@ -12,6 +12,7 @@ import dev.onvoid.webrtc.media.video.VideoTrack;
 import dev.onvoid.webrtc.media.video.VideoTrackSink;
 import komm.App;
 import komm.api.json.GsonProvider;
+import komm.utils.NotificationSounds;
 import komm.utils.UserSettings;
 import komm.webrtc.audio.AudioLoopbackCapture;
 import komm.webrtc.e2ee.VoiceE2ee;
@@ -771,12 +772,18 @@ public class WebrtcRoomClient {
     }
 
     public void disconnectFromChannel() {
+        disconnectFromChannel(false);
+    }
+
+    /** @param silent no hang-up sound: switching channel (the connect sound follows) or closing the app */
+    public void disconnectFromChannel(boolean silent) {
         // Clear the desired-channel markers immediately (UI guards read these on the FX
         // thread), then do the native teardown on the channel executor so it can never
         // overlap an in-flight onVoiceTokenReceived / server-forced move.
         UUID leaving = this.currentChannelId;
         this.currentChannelId = null;
         this.currentServerId  = null;
+        if (leaving != null && !silent) NotificationSounds.play(NotificationSounds.Sound.VOICE_DISCONNECT);
 
         // Tell the server we're leaving now, on the caller's thread, so this ordinarily
         // precedes any CHANNEL_JOIN a channel switch is about to send (preserves the

@@ -12,6 +12,7 @@ import komm.ui.chat.ChatSection;
 import komm.ui.customnodes.CustomNotification;
 import komm.ui.mention.Mentions;
 import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.MessageReceivedPayload;
@@ -97,7 +98,7 @@ public class ChannelMessageReceivedHandler implements WsInboundMessageHandler {
             if (!showToast && !playSound) return;
 
             if (playSound) {
-                NotificationSounds.play(NotificationSounds.MESSAGE_RECEIVED, 0.5);
+                NotificationSounds.play(Mentions.mentionsMe(p.getContent()) ? Sound.MENTION : Sound.MESSAGE);
             }
 
             if (!showToast) return;

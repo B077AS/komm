@@ -6,6 +6,8 @@ import javafx.application.Platform;
 import komm.App;
 import komm.AppState;
 import komm.api.json.GsonProvider;
+import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.UserServerMutedPayload;
@@ -32,6 +34,10 @@ public class UserServerMutedHandler implements WsInboundMessageHandler {
         Platform.runLater(() -> {
             if (isSelf) {
                 AppState.applyServerMicEnabled(serverMicEnabled);
+                // Silent when we had muted ourselves anyway: nothing changes for us.
+                if (AppState.micEnabledProperty().get()) {
+                    NotificationSounds.play(serverMicEnabled ? Sound.UNMUTE : Sound.MUTE);
+                }
             }
 
             var serverPage = App.getCachedServerPage();

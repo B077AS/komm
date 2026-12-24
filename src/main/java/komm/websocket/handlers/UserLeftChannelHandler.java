@@ -7,6 +7,8 @@ import komm.App;
 import komm.AppState;
 import komm.api.json.GsonProvider;
 import komm.ui.cards.ChannelCard;
+import komm.utils.NotificationSounds;
+import komm.utils.NotificationSounds.Sound;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import komm.websocket.messages.payloads.UserLeftChannelPayload;
@@ -52,6 +54,10 @@ public class UserLeftChannelHandler implements WsInboundMessageHandler {
             } else {
                 var card = App.getCachedServerPage().getChannelSection().getChannelBoxes().get(channelId);
                 if (card != null) card.removeConnectedUser(userId);
+                if (App.getWebrtcRoomClient() != null
+                        && channelId.equals(App.getWebrtcRoomClient().getCurrentChannelId())) {
+                    NotificationSounds.playRoomEvent(Sound.USER_LEAVE);
+                }
             }
         });
     }
