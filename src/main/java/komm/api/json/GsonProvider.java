@@ -15,7 +15,6 @@ import java.time.format.DateTimeFormatter;
 public final class GsonProvider {
 
     private static final Gson INSTANCE = new GsonBuilder()
-            .setPrettyPrinting()
             .registerTypeAdapter(LocalDateTime.class,
                     (JsonSerializer<LocalDateTime>) (src, typeOfSrc, context) ->
                             context.serialize(src.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)))
