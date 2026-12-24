@@ -184,7 +184,9 @@ public class AppWebSocketClient implements WsConnection.Listener {
         }
         String token = tokenManager.getAccessToken();
         try {
-            WsConnection.connect(URI.create(serverUrl), null, Map.of("Authorization", "Bearer " + token), this);
+            WsConnection.connect(URI.create(serverUrl), null, Map.of("Authorization", "Bearer " + token,
+                    // Pictures are downloaded when shown, instead of arriving inside the messages.
+                    "X-Komm-Images", "fetch"), this);
             // connecting flag cleared in onOpen on success, or onClose on failure
         } catch (Exception e) {
             log.error("Failed to connect: {}", e.getMessage());

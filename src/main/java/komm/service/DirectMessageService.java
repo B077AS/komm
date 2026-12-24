@@ -33,7 +33,7 @@ public class DirectMessageService {
         return tokenManager.executeWithRetry(() -> {
             StringBuilder endpoint = new StringBuilder("/api/dm/")
                     .append(partnerId)
-                    .append("/messages?limit=").append(limit);
+                    .append("/messages?images=fetch&limit=").append(limit);
             if (cursor != null) endpoint.append("&before=").append(cursor);
             Type listType = new TypeToken<List<DmReceivedPayload>>() {}.getType();
             return httpClient.getWithType(endpoint.toString(), tokenManager.getAccessToken(), listType);

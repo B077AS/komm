@@ -23,9 +23,23 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.zip.GZIPInputStream;
 
 @Slf4j
 public class HttpClientWrapper {
+    /** Reads a text answer, unpacking it if the server compressed it (the JDK client neither asks for that nor does it). */
+    private static final HttpResponse.BodyHandler<String> TEXT = info -> {
+        boolean gzip = info.headers().firstValue("Content-Encoding").map("gzip"::equalsIgnoreCase).orElse(false);
+        if (!gzip) return HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8);
+        return HttpResponse.BodySubscribers.mapping(HttpResponse.BodySubscribers.ofByteArray(), bytes -> {
+            try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(bytes))) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    };
+
     private final HttpClient httpClient;
     private final Gson gson = GsonProvider.get();
     private final String baseUrl;
@@ -55,15 +69,16 @@ public class HttpClientWrapper {
     public <T> T get(String endpoint, String token, Class<T> responseClass) throws Exception {
         HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + endpoint))
+                .header("Accept-Encoding", "gzip")
                 .GET();
-        
+
         if (token != null) {
             requestBuilder.header("Authorization", "Bearer " + token);
         }
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(), 
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() != 200) {
@@ -81,15 +96,16 @@ public class HttpClientWrapper {
 
         HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + endpoint))
+                .header("Accept-Encoding", "gzip")
                 .GET();
-        
+
         if (token != null) {
             requestBuilder.header("Authorization", "Bearer " + token);
         }
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(), 
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() != 200) {
@@ -105,6 +121,7 @@ public class HttpClientWrapper {
     public <T> List<T> getList(String endpoint, String token, Class<T> elementClass) throws Exception {
         HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + endpoint))
+                .header("Accept-Encoding", "gzip")
                 .GET();
 
         if (token != null) {
@@ -113,7 +130,7 @@ public class HttpClientWrapper {
 
         HttpResponse<String> response = httpClient.send(
                 requestBuilder.build(),
-                HttpResponse.BodyHandlers.ofString()
+                TEXT
         );
 
         if (response.statusCode() != 200) {
@@ -141,7 +158,7 @@ public class HttpClientWrapper {
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(), 
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() != expectedStatus) {
@@ -179,7 +196,7 @@ public class HttpClientWrapper {
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(), 
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() != expectedStatus) {
@@ -206,7 +223,7 @@ public class HttpClientWrapper {
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(), 
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -237,7 +254,7 @@ public class HttpClientWrapper {
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(),
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -265,7 +282,7 @@ public class HttpClientWrapper {
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(), 
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() != 200 && response.statusCode() != 204) {
@@ -310,7 +327,7 @@ public class HttpClientWrapper {
 
         HttpResponse<String> response = httpClient.send(
                 requestBuilder.build(),
-                HttpResponse.BodyHandlers.ofString());
+                TEXT);
 
         if (response.statusCode() != expectedStatus) {
             throw new HttpStatusException(response.statusCode(), response.body());
@@ -384,14 +401,14 @@ public class HttpClientWrapper {
         HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + endpoint))
                 .GET();
-        
+
         if (token != null) {
             requestBuilder.header("Authorization", "Bearer " + token);
         }
 
         HttpResponse<String> response = httpClient.send(
             requestBuilder.build(), 
-            HttpResponse.BodyHandlers.ofString()
+            TEXT
         );
 
         if (response.statusCode() != 200) {
