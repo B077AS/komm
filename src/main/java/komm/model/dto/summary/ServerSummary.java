@@ -25,6 +25,8 @@ public class ServerSummary {
     private String avatar;
     private String avatarImageFormat;
     private byte[] avatarBytes;
+    /** Changes with the picture; null if the hub sent the picture itself or there is none. */
+    private String avatarVersion;
     private Role role;
     private LocalDateTime joinedAt;
     private Integer displayOrder;

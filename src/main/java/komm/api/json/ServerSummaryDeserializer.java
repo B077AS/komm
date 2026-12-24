@@ -40,6 +40,7 @@ public class ServerSummaryDeserializer implements JsonDeserializer<ServerSummary
                 .avatar(avatar)
                 .avatarImageFormat(KommUtils.getStringOrNull(obj, "avatarImageFormat"))
                 .avatarBytes(avatarBytes)
+                .avatarVersion(KommUtils.getStringOrNull(obj, "avatarVersion"))
                 .role(obj.has("role") && !obj.get("role").isJsonNull()
                         ? ServerSummary.Role.valueOf(obj.get("role").getAsString()) : null)
                 .joinedAt(context.deserialize(obj.get("joinedAt"), LocalDateTime.class))

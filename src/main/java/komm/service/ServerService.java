@@ -1,5 +1,9 @@
 package komm.service;
 
+import komm.media.MediaStore;
+import java.util.concurrent.Executors;
+import java.util.Collection;
+import lombok.extern.slf4j.Slf4j;
 import com.google.gson.reflect.TypeToken;
 
 import komm.api.HttpClientWrapper;
@@ -16,6 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.HashMap;
 
+@Slf4j
 public class ServerService {
     private final HttpClientWrapper httpClient;
     private final TokenManager tokenManager;
@@ -31,8 +36,39 @@ public class ServerService {
     public Map<UUID, ServerSummary> getUserServers() throws Exception {
         return tokenManager.executeWithRetry(() -> {
             Type mapType = new TypeToken<Map<UUID, ServerSummary>>(){}.getType();
-            return httpClient.getWithType("/api/servers/list", tokenManager.getAccessToken(), mapType);
+            Map<UUID, ServerSummary> servers =
+                    httpClient.getWithType("/api/servers/list?avatars=fetch", tokenManager.getAccessToken(), mapType);
+            loadAvatars(servers.values());
+            return servers;
         });
+    }
+
+    /**
+     * Fills in the pictures: from disk if they have not changed since the last time, otherwise downloaded. A hub that
+     * predates this has put them in the answer already.
+     */
+    private void loadAvatars(Collection<ServerSummary> servers) {
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (ServerSummary server : servers) {
+                if (server.getAvatarVersion() != null) executor.execute(() -> loadAvatar(server));
+            }
+        }
+    }
+
+    private void loadAvatar(ServerSummary server) {
+        String key = "server-avatar:" + server.getServerId() + ":" + server.getAvatarVersion();
+        byte[] bytes = MediaStore.get(key);
+        if (bytes == null) {
+            try {
+                bytes = httpClient.downloadBinary("/api/servers/" + server.getServerId() + "/avatar",
+                        tokenManager.getAccessToken(), null);
+                MediaStore.put(key, bytes);
+            } catch (Exception e) {
+                log.warn("Could not load the avatar of server {}: {}", server.getServerId(), e.toString());
+                return;
+            }
+        }
+        server.setAvatarBytes(bytes);
     }
 
     /**
