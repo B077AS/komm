@@ -51,6 +51,18 @@ public final class HubCaTrust {
         return ctx;
     }
 
+    /** Fetches the CA certificate in the background, so that a connection about to need it doesn't wait for all of it. */
+    public static void preload() {
+        if (caCertificate != null) return;
+        Thread.ofVirtual().start(() -> {
+            try {
+                caCertificate();
+            } catch (Exception e) {
+                log.debug("Hub CA preload failed, the connection will try again: {}", e.toString());
+            }
+        });
+    }
+
     private static X509Certificate caCertificate() throws Exception {
         X509Certificate cached = caCertificate;
         if (cached != null) return cached;

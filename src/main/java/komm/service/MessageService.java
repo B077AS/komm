@@ -107,7 +107,7 @@ public class MessageService {
                 if (window.getMessages() == null) window.setMessages(new ArrayList<>());
                 return window;
             } catch (HttpStatusException e) {
-                if (windowApiSupported != null || !isMissingEndpoint(e)) throw e;
+                if (windowApiSupported != null || !e.isMissingEndpoint()) throw e;
                 windowApiSupported = false;
             }
         }
@@ -154,20 +154,9 @@ public class MessageService {
             if (response.getResults() == null) response.setResults(new ArrayList<>());
             return response;
         } catch (HttpStatusException e) {
-            if (isMissingEndpoint(e)) throw new SearchUnsupportedException();
+            if (e.isMissingEndpoint()) throw new SearchUnsupportedException();
             throw e;
         }
-    }
-
-    /**
-     * A 404/405 from Spring itself (no such route) rather than from the endpoint: komm-server's
-     * own errors carry a {@code message}, the framework's default error body doesn't.
-     */
-    private static boolean isMissingEndpoint(HttpStatusException e) {
-        int s = e.getStatusCode();
-        if (s != 404 && s != 405) return false;
-        String body = e.getResponseBody();
-        return body == null || !body.contains("\"message\"");
     }
 
     /**
