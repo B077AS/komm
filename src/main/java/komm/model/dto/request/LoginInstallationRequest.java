@@ -12,5 +12,9 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 public class LoginInstallationRequest {
-    private String ticket;
+    private UUID userId;
+    private UUID serverId;
+    private String publicKey;
+    private String nonce;
+    private String signature;
 }

@@ -1,5 +1,9 @@
 package komm.api;
 
+import java.util.concurrent.CompletableFuture;
+
+import komm.api.auth.DeviceKey;
+import komm.api.auth.DeviceStore;
 import komm.api.auth.HubAuth;
 import komm.api.auth.TokenManager;
 import komm.service.DirectMessageService;
@@ -32,8 +36,8 @@ public class HubConnection {
 
     public HubConnection(String baseUrl) {
         this.httpClient = new HttpClientWrapper(baseUrl);
-        this.tokenManager = new TokenManager(httpClient);
-        this.auth = new HubAuth(httpClient, tokenManager);
+        this.tokenManager = new TokenManager();
+        this.auth = new HubAuth(httpClient, tokenManager, new DeviceStore(baseUrl));
 
         this.gifService = new GifService(httpClient, tokenManager);
         this.userService = new UserService(httpClient, tokenManager);
@@ -46,19 +50,32 @@ public class HubConnection {
         this.inviteService = new InviteService(httpClient, tokenManager);
     }
 
-    public void login(String username, String password) throws Exception {
-        auth.login(username, password);
+    public void login(String username, String password, boolean remember) throws Exception {
+        auth.login(username, password, remember);
     }
 
-    public void verifyEmail(String email, String code) throws Exception {
-        auth.verifyEmail(email, code);
+    /** Signs in with the saved device key; false when there is none. */
+    public boolean resume() throws Exception {
+        return auth.resume();
+    }
+
+    public DeviceKey deviceKey() {
+        return auth.deviceKey();
+    }
+
+    public void setOnSignedOut(Runnable listener) {
+        auth.setOnSignedOut(listener);
+    }
+
+    public void verifyEmail(String email, String code, String password) throws Exception {
+        auth.verifyEmail(email, code, password);
     }
 
     public void resendVerification(String email) throws Exception {
         auth.resendVerification(email);
     }
 
-    public void logout() {
-        auth.logout();
+    public CompletableFuture<Void> logout() {
+        return auth.logout();
     }
 }

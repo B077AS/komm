@@ -57,14 +57,9 @@ public class LoginPage extends BorderPane {
                 @Override
                 protected HomePage call() throws Exception {
                     long t = System.currentTimeMillis();
-                    App.getServices().hub().login(loginUsername, loginPassword);
+                    App.getServices().hub().login(loginUsername, loginPassword, loginRemember);
                     startWebSocket();
                     App.setRememberMe(loginRemember);
-                    if (loginRemember) {
-                        KommUtils.saveRefreshToken(App.getServices().hub().getTokenManager().getRefreshToken());
-                    } else {
-                        KommUtils.clearSavedToken();
-                    }
                     loggedInUser = App.getServices().hub().getUserService().getCurrentUser();
 
                     HomePage homePage = new HomePage();

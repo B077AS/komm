@@ -12,4 +12,5 @@ import lombok.NoArgsConstructor;
 public class VerifyEmailRequest {
     private String email;
     private String code;
+    private String password;
 }

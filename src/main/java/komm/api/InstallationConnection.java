@@ -1,6 +1,9 @@
 package komm.api;
 
+import java.util.UUID;
+import java.util.function.Supplier;
 import komm.api.auth.InstallationAuth;
+import komm.api.auth.DeviceKey;
 import komm.api.auth.TokenManager;
 import komm.model.dto.summary.ServerSummary;
 import komm.service.BotService;
@@ -31,33 +34,32 @@ public class InstallationConnection {
     private final MemberService memberService;
     private final BotService botService;
     private final ServerOverviewService serverOverviewService;
-    /** Hub-CA trust for this installation's https/wss endpoints; null when it serves plain http/ws. */
+    /** Hub-CA trust for this installation's https/wss endpoints. */
     private final javax.net.ssl.SSLContext sslContext;
     /**
-     * LiveKit signaling, proxied by the installation on its API port (wss when TLS is on).
+     * LiveKit signaling, proxied by the installation on its API port.
      * The SFU's own signal port is loopback-only on the installation.
      */
     private final String liveKitSignalUrl;
 
-    public InstallationConnection(ServerSummary server, String ticket) throws Exception {
-        // The hub reports whether this installation serves TLS with its hub-signed
-        // certificate. If so, connect via https/wss and validate against the hub CA;
-        // legacy installations stay on plain http/ws.
-        boolean tls = server.isTlsEnabled();
-        javax.net.ssl.SSLContext sslContext =
-                tls ? komm.api.tls.HubCaTrust.contextFor(server.getInstallationId()) : null;
+    public InstallationConnection(ServerSummary server, UUID userId, Supplier<DeviceKey> deviceKey)
+            throws Exception {
+        // Always TLS, validated against the hub CA. There is no plaintext fallback: whoever could talk the
+        // client into one could read and change everything sent over it.
+        javax.net.ssl.SSLContext sslContext = komm.api.tls.HubCaTrust.contextFor(server.getInstallationId());
 
         String hostPort = server.getIpAddress() + ":" + server.getPort();
-        String baseUrl = (tls ? "https://" : "http://") + hostPort;
-        log.debug("Connecting to installation at {} (hub reports tlsEnabled={})", baseUrl, tls);
+        String baseUrl = "https://" + hostPort;
+        log.debug("Connecting to installation at {}", baseUrl);
 
         this.httpClient = new HttpClientWrapper(baseUrl, sslContext);
-        this.tokenManager = new TokenManager(httpClient);
-        this.auth = new InstallationAuth(httpClient, tokenManager);
+        this.tokenManager = new TokenManager();
+        this.auth = new InstallationAuth(httpClient, tokenManager, deviceKey,
+                server.getInstallationId(), server.getServerId(), userId);
 
-        auth.login(ticket);
+        auth.login();
 
-        String wsBase = (tls ? "wss://" : "ws://") + hostPort;
+        String wsBase = "wss://" + hostPort;
         this.sslContext = sslContext;
         this.liveKitSignalUrl = wsBase + "/rtc";
         this.wsClient = new InstallationWsClient(wsBase, sslContext);

@@ -143,14 +143,4 @@ public class ServerService {
         });
     }
 
-    /**
-     * Request a one-time ticket to connect to the installation hosting this server
-     */
-    public String requestServerTicket(UUID serverId) throws Exception {
-        SuccessResponse response = tokenManager.executeWithRetry(() ->
-                httpClient.post("/api/servers/" + serverId + "/ticket", null,
-                        tokenManager.getAccessToken(), SuccessResponse.class, 200)
-        );
-        return (String) response.getData();
-    }
 }

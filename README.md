@@ -78,8 +78,8 @@ Install it, create an account and join a community with an invite link. Komm bri
 | [komm-server](https://github.com/B077AS/komm-server) | The server of a community: channels, messages, voice and files | Who hosts a community |
 | [komm-hub](https://github.com/B077AS/komm-hub) | Accounts, friends, direct messages and the list of servers | [kommvoice.com](https://kommvoice.com), so you don't have to |
 
-You log in at the hub. To join a community, the app gets a ticket from the hub that is valid for 60 seconds, and connects directly to the server
-with it. The hub signs the certificate of each server, so the app knows it is the right one, even without a domain name.
+You log in at the hub. To join a community, the app connects directly to the server and signs a challenge from it with this computer's key, which the hub
+learnt when you signed in. The hub signs the certificate of each server, so the app knows it is the right one, even without a domain name.
 
 ## Linux
 
@@ -110,7 +110,8 @@ mvn clean package -Ppackage,prod,jpack
 ```
 
 - **Your own hub:** add `-Dhub.url=https://my-hub -Dhub.ws.url=wss://my-hub/ws` when you package.
-- **Your settings and login** are in `%APPDATA%\Komm` on Windows and `~/.config/Komm` on Linux.
+- **Your settings** are in `%APPDATA%\Komm` on Windows and `~/.config/Komm` on Linux. The key that keeps you signed in is in the Windows
+  Credential Manager or the Linux keyring (`libsecret`); without one you type your password at each start.
 - **Graphics card trouble:** `-Dkomm.video.hardware=false` turns off encoding on the graphics card.
 - **Releases:** publishing a GitHub release builds the installer, the AppImage and the update files. [How the updates work](launcher/README.md)
 

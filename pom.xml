@@ -49,6 +49,12 @@
             <artifactId>jpack-api</artifactId>
             <version>${jpack.api.version}</version>
         </dependency>
+        <!-- Keeps the device key in the OS keystore (komm.api.auth.DeviceStore) -->
+        <dependency>
+            <groupId>io.github.b077as</groupId>
+            <artifactId>jolt-credentials</artifactId>
+            <version>0.5.3</version>
+        </dependency>
         <!-- https://mvnrepository.com/artifact/org.openjfx/javafx-controls -->
         <dependency>
             <groupId>org.openjfx</groupId>

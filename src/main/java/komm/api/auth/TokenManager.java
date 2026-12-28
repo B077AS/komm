@@ -1,90 +1,62 @@
 package komm.api.auth;
 
-import java.util.function.Consumer;
-
-import komm.api.HttpClientWrapper;
 import komm.api.HttpStatusException;
-import komm.model.dto.response.AuthResponse;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
+/**
+ * The session token of a hub or installation connection. Sessions aren't refreshed: when one has ended, the next is
+ * opened by signing a new challenge.
+ */
 @Slf4j
-@Getter
 public class TokenManager {
 
+    @Getter
     private volatile String accessToken;
-    private volatile String refreshToken;
-    private volatile boolean isRefreshing = false;
 
-    private final HttpClientWrapper httpClient;
     @Setter
-    private volatile Consumer<String> onRefreshTokenChanged;
+    private volatile Renewal renewal;
 
-    public TokenManager(HttpClientWrapper httpClient) {
-        this.httpClient = httpClient;
+    @FunctionalInterface
+    public interface Renewal {
+        void renew() throws Exception;
     }
 
-    public void refreshAccessToken() throws Exception {
-        if (refreshToken == null) {
-            throw new IllegalStateException("No refresh token available");
+    public synchronized void refreshAccessToken() throws Exception {
+        Renewal current = renewal;
+        if (current == null) {
+            throw new IllegalStateException("Not signed in");
         }
-
-        try {
-            AuthResponse authResponse = httpClient.post("/api/auth/refresh", null, refreshToken, AuthResponse.class);
-            this.accessToken = authResponse.getAccessToken();
-            this.refreshToken = authResponse.getRefreshToken();
-            log.debug("Tokens refreshed successfully");
-            if (onRefreshTokenChanged != null) onRefreshTokenChanged.accept(this.refreshToken);
-        } catch (HttpStatusException e) {
-            // Server explicitly rejected the refresh token — it's actually invalid, so drop it.
-            if (e.getStatusCode() == 401 || e.getStatusCode() == 403) {
-                this.accessToken = null;
-                this.refreshToken = null;
-            }
-            throw new RuntimeException("Token refresh failed: " + e.getMessage(), e);
-        } catch (Exception e) {
-            // Network-level failure (hub unreachable, timed out, etc.) — the refresh token is
-            // still valid, keep it so reconnects can succeed once the hub comes back.
-            throw new RuntimeException("Token refresh failed: " + e.getMessage(), e);
-        }
+        current.renew();
     }
 
     public <T> T executeWithRetry(RequestSupplier<T> requestSupplier) throws Exception {
+        String used = accessToken;
         try {
             return requestSupplier.get();
         } catch (HttpStatusException e) {
-            if (e.isExpiredToken()) {
-                synchronized (this) {
-                    if (refreshToken == null) {
-                        throw new RuntimeException("Session expired. Please login again.");
-                    }
-                    if (!isRefreshing) {
-                        try {
-                            isRefreshing = true;
-                            refreshAccessToken();
-                        } catch (Exception refreshError) {
-                            // refreshAccessToken() already cleared tokens if the server actually
-                            // rejected them; on a network failure they're left intact for retry.
-                            throw new RuntimeException("Session expired. Please login again.", refreshError);
-                        } finally {
-                            isRefreshing = false;
-                        }
-                    }
+            if (!e.isExpiredToken()) throw e;
+            synchronized (this) {
+                // Somebody else may have renewed it meanwhile; another session would end that one
+                if (used == null || used.equals(accessToken)) {
                     try {
-                        return requestSupplier.get();
-                    } catch (Exception retryError) {
-                        throw new RuntimeException("Request failed after token refresh.", retryError);
+                        refreshAccessToken();
+                    } catch (Exception renewalError) {
+                        throw new RuntimeException("Session expired. Please login again.", renewalError);
                     }
                 }
             }
-            throw e;
+            try {
+                return requestSupplier.get();
+            } catch (Exception retryError) {
+                throw new RuntimeException("Request failed after signing in again.", retryError);
+            }
         }
     }
 
-    public void setTokens(String accessToken, String refreshToken) {
+    public void setAccessToken(String accessToken) {
         this.accessToken = accessToken;
-        this.refreshToken = refreshToken;
     }
 
     public boolean isLoggedIn() {
@@ -93,7 +65,7 @@ public class TokenManager {
 
     public void clearTokens() {
         this.accessToken = null;
-        this.refreshToken = null;
+        this.renewal = null;
     }
 
     @FunctionalInterface

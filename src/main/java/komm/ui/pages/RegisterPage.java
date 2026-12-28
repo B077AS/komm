@@ -33,6 +33,7 @@ public class RegisterPage extends BorderPane {
 
     private RegisterRequest currentRequest;
     private volatile String registeredEmail;
+    private volatile String registeredPassword;
 
     private final Service<Void> registerService = new Service<>() {
         @Override
@@ -172,7 +173,7 @@ public class RegisterPage extends BorderPane {
         registerSpinner.setVisible(false);
 
         // Wire service callbacks once
-        registerService.setOnSucceeded(e -> App.changePage(new EmailVerificationPage(registeredEmail)));
+        registerService.setOnSucceeded(e -> App.changePage(new EmailVerificationPage(registeredEmail, registeredPassword)));
         registerService.setOnFailed(e -> {
             Throwable ex = registerService.getException();
             ex.printStackTrace();
@@ -228,6 +229,7 @@ public class RegisterPage extends BorderPane {
             }
 
             registeredEmail = email;
+            registeredPassword = password;
             currentRequest = RegisterRequest.builder()
                     .username(username)
                     .email(email)

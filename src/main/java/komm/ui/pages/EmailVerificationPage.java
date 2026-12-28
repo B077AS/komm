@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class EmailVerificationPage extends BorderPane {
 
     private final String email;
+    private final String password;
     private volatile String pendingCode;
     private Timeline countdownTimeline;
 
@@ -54,7 +55,7 @@ public class EmailVerificationPage extends BorderPane {
             return new Task<>() {
                 @Override
                 protected Void call() throws Exception {
-                    App.getServices().hub().verifyEmail(email, pendingCode);
+                    App.getServices().hub().verifyEmail(email, pendingCode, password);
                     return null;
                 }
             };
@@ -74,8 +75,9 @@ public class EmailVerificationPage extends BorderPane {
         }
     };
 
-    public EmailVerificationPage(String email) {
+    public EmailVerificationPage(String email, String password) {
         this.email = email;
+        this.password = password;
         buildUI();
     }
 

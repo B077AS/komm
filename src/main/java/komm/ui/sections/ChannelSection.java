@@ -123,10 +123,9 @@ public class ChannelSection extends VBox {
             return new Task<>() {
                 @Override
                 protected Map<UUID, ChannelCard> call() throws Exception {
-                    if (server.isTlsEnabled()) HubCaTrust.preload();
-                    String ticket = App.getServices().hub().getServerService()
-                            .requestServerTicket(server.getServerId());
-                    App.getServices().setInstallation(new InstallationConnection(server, ticket));
+                    HubCaTrust.preload();
+                    App.getServices().setInstallation(new InstallationConnection(
+                            server, App.getUser().getUserId(), App.getServices().hub()::deviceKey));
                     App.getAvatarCache().invalidate();
 
                     // After the WebSocket is open, so nothing that changes from here on is missed.
