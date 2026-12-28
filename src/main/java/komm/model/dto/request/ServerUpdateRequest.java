@@ -19,5 +19,4 @@ public class ServerUpdateRequest {
     private String avatarBase64;
     private String avatarContentType;
     private String visibility;
-    private Integer maxMembers;
 }

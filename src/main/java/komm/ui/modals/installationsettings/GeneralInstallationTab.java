@@ -10,7 +10,7 @@ import javafx.scene.layout.*;
 import komm.App;
 import komm.api.HttpStatusException;
 import komm.model.dto.summary.InstallationDetailSummary;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignE;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignL;

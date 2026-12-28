@@ -4,7 +4,7 @@ import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignL;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import lombok.extern.slf4j.Slf4j;
 import atlantafx.base.controls.PasswordTextField;
 import javafx.application.Platform;
@@ -37,7 +37,7 @@ import komm.model.dto.summary.MainUserSummary;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import komm.App;
-import komm.utils.AppConfig;
+import komm.config.AppConfig;
 import komm.utils.KommUtils;
 
 import static komm.App.startWebSocket;
@@ -57,14 +57,9 @@ public class LoginPage extends BorderPane {
                 @Override
                 protected HomePage call() throws Exception {
                     long t = System.currentTimeMillis();
-                    App.getServices().hub().login(loginUsername, loginPassword);
+                    App.getServices().hub().login(loginUsername, loginPassword, loginRemember);
                     startWebSocket();
                     App.setRememberMe(loginRemember);
-                    if (loginRemember) {
-                        KommUtils.saveRefreshToken(App.getServices().hub().getTokenManager().getRefreshToken());
-                    } else {
-                        KommUtils.clearSavedToken();
-                    }
                     loggedInUser = App.getServices().hub().getUserService().getCurrentUser();
 
                     HomePage homePage = new HomePage();

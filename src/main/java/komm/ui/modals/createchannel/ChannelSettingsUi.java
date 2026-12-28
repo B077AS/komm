@@ -2,7 +2,7 @@ package komm.ui.modals.createchannel;
 
 import javafx.scene.control.Label;
 import komm.api.HttpStatusException;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 

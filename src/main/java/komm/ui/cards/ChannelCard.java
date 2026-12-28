@@ -20,16 +20,16 @@ import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.StackPane;
-import komm.ui.customnodes.ClockCanvas;
+import komm.ui.controls.ClockCanvas;
 import komm.model.dto.summary.ChannelSummary;
 import komm.model.dto.summary.ServerSummary;
 import komm.ui.modals.ConfirmationModal;
-import komm.ui.modals.CreateDecorationChannelModal;
+import komm.ui.modals.createchannel.CreateDecorationChannelModal;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignD;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignM;
@@ -46,9 +46,9 @@ import javafx.scene.layout.VBox;
 import komm.App;
 import komm.model.dto.summary.ChannelUserSummary;
 import komm.model.permissions.Permission;
-import komm.utils.NotificationSounds;
-import komm.utils.NotificationSounds.Sound;
-import komm.ui.modals.CreateChannelModal;
+import komm.audio.NotificationSounds;
+import komm.audio.NotificationSounds.Sound;
+import komm.ui.modals.createchannel.CreateChannelModal;
 
 @Slf4j
 public class ChannelCard extends VBox {
@@ -643,7 +643,13 @@ public class ChannelCard extends VBox {
         NotificationSounds.play(Sound.ERROR);
     }
 
-    /** Called on the FX thread from {@link komm.websocket.handlers.ChannelJoinDeniedHandler}. */
+    /** Called on the FX thread from {@link komm.websocket.handlers.voice.ChannelJoinDeniedHandler}. */
+    /** The name shown for a user in this channel, null if they are not in it. */
+    public String listedName(UUID userId) {
+        ConnectedUserCard card = userCards.get(userId);
+        return card == null ? null : card.getUsername();
+    }
+
     public static void notifyJoinDenied(UUID channelId, String reason) {
         ChannelCard card = App.getCachedServerPage().getChannelSection()
                 .getChannelBoxes().get(channelId);

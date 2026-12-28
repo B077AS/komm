@@ -176,6 +176,16 @@ public class PermissionManager {
 
     public ServerSummary.Role getMyRole() { return myRole; }
 
+    /**
+     * Whether I may server-mute, deafen, move or disconnect somebody of this role: only a lower one, and the owner
+     * anyone. The server decides; this keeps the UI from offering what it would refuse. Roles are declared from the
+     * highest down.
+     */
+    public boolean outranks(ServerSummary.Role other) {
+        ServerSummary.Role mine = myRole;
+        return mine == ServerSummary.Role.OWNER || (mine != null && mine.ordinal() < other.ordinal());
+    }
+
     public synchronized List<CustomRoleSummary> getCustomRoles() {
         return List.copyOf(customRoles);
     }

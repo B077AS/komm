@@ -12,7 +12,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import komm.App;
 import komm.ui.utils.IconColorUtil;
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;

@@ -1,5 +1,12 @@
 package komm.ui.chat;
 
+import komm.websocket.messages.payloads.chat.ChannelMessageReactionAdd;
+import komm.websocket.messages.payloads.chat.ChannelTypingPayload;
+import komm.websocket.messages.payloads.chat.MessageDeletePayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageSentPayload;
+import komm.websocket.messages.payloads.chat.PollSummary;
+import komm.websocket.messages.payloads.chat.PollUpdatedPayload;
 import io.github.b077as.emojifx.EmojiData;
 import io.github.b077as.emojifx.util.TextUtils;
 import javafx.concurrent.Service;
@@ -25,9 +32,9 @@ import komm.ui.chat.virtual.VirtualMessageList;
 import komm.ui.code.CodeDetector;
 import komm.ui.code.CodeLanguage;
 import komm.ui.utils.IconColorUtil;
-import komm.ui.customnodes.CustomNotification;
-import komm.ui.modals.CodeMessageModal;
-import komm.ui.modals.PollComposerModal;
+import komm.ui.notifications.CustomNotification;
+import komm.ui.modals.chat.CodeMessageModal;
+import komm.ui.modals.chat.PollComposerModal;
 import komm.model.permissions.Permission;
 import komm.model.dto.summary.ServerSummary;
 import komm.ui.emojis.EmojiMessageContent;
@@ -38,12 +45,11 @@ import komm.ui.search.SearchPalette;
 import komm.ui.search.SearchQuery;
 import komm.ui.search.SearchResultsPanel;
 import komm.model.dto.response.MessageSearchResponse;
-import komm.websocket.messages.payloads.ChannelMessageEditedPayload;
-import komm.websocket.messages.payloads.MessageEditPayload;
+import komm.websocket.messages.payloads.chat.ChannelMessageEditedPayload;
+import komm.websocket.messages.payloads.chat.MessageEditPayload;
 import komm.ui.sections.ServerMembersSection;
 import komm.ui.screenshare.MultiStreamView;
 import komm.websocket.messages.WsMessageType;
-import komm.websocket.messages.payloads.*;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.feather.Feather;
@@ -509,7 +515,7 @@ public class ChatSection extends VBox {
         try {
             App.getServices().installation().getWsClient().send(
                     WsMessageType.STREAM_WATCH,
-                    new komm.websocket.messages.payloads.StreamWatchPayload(UUID.fromString(streamerUserId)));
+                    new komm.websocket.messages.payloads.voice.StreamWatchPayload(UUID.fromString(streamerUserId)));
         } catch (Exception ignored) {}
     }
 
@@ -517,7 +523,7 @@ public class ChatSection extends VBox {
         try {
             App.getServices().installation().getWsClient().send(
                     WsMessageType.STREAM_UNWATCH,
-                    new komm.websocket.messages.payloads.StreamWatchPayload(UUID.fromString(streamerUserId)));
+                    new komm.websocket.messages.payloads.voice.StreamWatchPayload(UUID.fromString(streamerUserId)));
         } catch (Exception ignored) {}
     }
 

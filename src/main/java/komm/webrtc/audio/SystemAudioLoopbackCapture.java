@@ -1,6 +1,6 @@
 package komm.webrtc.audio;
 
-import komm.utils.OS;
+import komm.platform.OS;
 import lombok.extern.slf4j.Slf4j;
 
 import java.lang.foreign.Arena;

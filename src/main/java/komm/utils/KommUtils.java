@@ -3,11 +3,8 @@ package komm.utils;
 import java.awt.Desktop;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.net.URI;
 import java.util.Base64;
-import java.util.Properties;
 
 import com.google.gson.JsonObject;
 import javafx.scene.paint.Color;
@@ -27,7 +24,7 @@ public class KommUtils {
 				}
 			} catch (Exception ignored) {}
 			try {
-				ProcessBuilder pb = komm.utils.OS.isWindows()
+				ProcessBuilder pb = komm.platform.OS.isWindows()
 						? new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url)
 						: new ProcessBuilder("xdg-open", url);
 				pb.start();
@@ -48,33 +45,11 @@ public class KommUtils {
 				(int) (color.getBlue() * 255));
 	}
 	
-	public static void saveRefreshToken(String refreshToken) {
-        Properties props = new Properties();
-        props.setProperty("refresh_token", refreshToken);
-
-        File file = new File(Launcher.getCredentialsFile().toString());
-        
-        // Create the file if it does not exist
-        if (!file.exists()) {
-            try {
-                file.createNewFile();
-            } catch (IOException e) {
-                System.err.println("Failed to create token file: " + e.getMessage());
-                return;
-            }
-        }
-
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            props.store(out, "Komm Session Token");
-        } catch (IOException e) {
-            System.err.println("Failed to save refresh token: " + e.getMessage());
-        }
-    }
-	
-	public static void clearSavedToken() {
+    /** Removes the plain file earlier versions kept the refresh token in. */
+    public static void deleteLegacyToken() {
         File tokenFile = new File(Launcher.getCredentialsFile().toString());
-        if (tokenFile.exists()) {
-            tokenFile.delete();
+        if (tokenFile.exists() && !tokenFile.delete()) {
+            tokenFile.deleteOnExit();
         }
     }
 

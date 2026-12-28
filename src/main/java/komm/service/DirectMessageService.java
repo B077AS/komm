@@ -5,7 +5,7 @@ import komm.api.HttpClientWrapper;
 import komm.api.auth.TokenManager;
 import komm.model.dto.response.AttachmentUploadResponse;
 import komm.model.dto.summary.ConversationSummary;
-import komm.websocket.messages.payloads.DmReceivedPayload;
+import komm.websocket.messages.payloads.dm.DmReceivedPayload;
 
 import java.io.File;
 import java.lang.reflect.Type;

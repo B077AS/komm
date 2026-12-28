@@ -104,7 +104,7 @@ public class UserAudioPipeline implements AutoCloseable {
         vad = new VadProcessor(vadEnabled, vadThreshold);
         vad.setOnsetMinRms((float) dbToRms(vadNoiseGateDb));
 
-        soundboardMixer.setVolume(komm.utils.UserSettings.getInstance().getSoundboardVolume());
+        soundboardMixer.setVolume(komm.config.UserSettings.getInstance().getSoundboardVolume());
 
         log.info("[AudioPipeline] DSP modules created — AEC={} NS={} AGC={} VAD={}",
                 aecEnabled, nsEnabled, agcEnabled, vadEnabled);

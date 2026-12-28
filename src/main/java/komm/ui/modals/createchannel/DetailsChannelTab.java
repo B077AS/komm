@@ -19,7 +19,7 @@ import javafx.scene.layout.VBox;
 import komm.App;
 import komm.model.dto.request.ChannelUpdateRequest;
 import komm.model.dto.summary.ChannelSummary.ChannelType;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.emojis.EmojiFilterTextField;
 import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.feather.Feather;

@@ -1,6 +1,6 @@
 package komm.ui.chat.virtual;
 
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 
 import java.util.UUID;
 

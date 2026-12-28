@@ -1,6 +1,5 @@
 package komm.model.dto.response;
 
-import komm.model.dto.response.UserStatusDto;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

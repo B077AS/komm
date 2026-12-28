@@ -12,7 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import static komm.utils.OS.isWindows;
+import static komm.platform.OS.isWindows;
 
 /**
  * A detached window that renders one user's screen-share stream.

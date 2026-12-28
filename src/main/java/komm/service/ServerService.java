@@ -1,6 +1,8 @@
 package komm.service;
 
+import komm.api.HttpStatusException;
 import komm.media.MediaStore;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.Collection;
 import lombok.extern.slf4j.Slf4j;
@@ -131,6 +133,18 @@ public class ServerService {
         });
     }
 
+    /** The device keys of a member of one of our servers, to check who sent a call key; empty for anybody else. */
+    public Set<String> getDeviceKeys(UUID serverId, UUID userId) throws Exception {
+        try {
+            return tokenManager.executeWithRetry(() ->
+                    Set.of(httpClient.get("/api/servers/" + serverId + "/members/" + userId + "/device-keys",
+                            tokenManager.getAccessToken(), String[].class)));
+        } catch (HttpStatusException e) {
+            if (e.getStatusCode() == 404) return Set.of(); // not a member of that server
+            throw e;
+        }
+    }
+
     public InstallationSummary.InstallationStatus getServerStatus(UUID serverId) throws Exception {
         return tokenManager.executeWithRetry(() -> {
             String raw = httpClient.get("/api/servers/" + serverId + "/status",
@@ -143,14 +157,4 @@ public class ServerService {
         });
     }
 
-    /**
-     * Request a one-time ticket to connect to the installation hosting this server
-     */
-    public String requestServerTicket(UUID serverId) throws Exception {
-        SuccessResponse response = tokenManager.executeWithRetry(() ->
-                httpClient.post("/api/servers/" + serverId + "/ticket", null,
-                        tokenManager.getAccessToken(), SuccessResponse.class, 200)
-        );
-        return (String) response.getData();
-    }
 }

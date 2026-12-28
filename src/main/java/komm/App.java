@@ -1,12 +1,8 @@
 package komm;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 
@@ -34,7 +30,7 @@ import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignL;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
@@ -51,10 +47,10 @@ import komm.ui.pages.LoginPage;
 import komm.ui.pages.ServerPage;
 import komm.ui.sections.ChannelSection;
 import komm.ui.utils.WindowChrome;
-import komm.utils.AppConfig;
-import komm.utils.GlobalHotkeyManager;
+import komm.config.AppConfig;
+import komm.input.GlobalHotkeyManager;
 import komm.utils.KommUtils;
-import komm.utils.UserSettings;
+import komm.config.UserSettings;
 import komm.webrtc.WebrtcRoomClient;
 import komm.websocket.AppWebSocketClient;
 import lombok.Getter;
@@ -197,10 +193,9 @@ public class App extends Application {
 
         mainStackPane = new StackPane();
         mainStackPane.getChildren().addAll(stackPane, modalPane);
-
-        services.hub().getTokenManager().setOnRefreshTokenChanged(token -> {
-            if (rememberMe && token != null) KommUtils.saveRefreshToken(token);
-        });
+        services.hub().setOnSignedOut(() -> Platform.runLater(() -> {
+            if (user != null) logout();
+        }));
 
         // Created here, started later on its own thread: the home page reads it as soon as it is built, which after
         // an auto-login can be before that thread has run at all.
@@ -235,7 +230,7 @@ public class App extends Application {
         // Once it is visible, the launcher (waiting in Jpack.whenShown) is told it can close.
         WindowChrome.show(primaryStage, komm.update.OnScreen::tellLauncher);
         // Minimized and not in a call: give heap and working set back to the OS.
-        komm.utils.MemoryTrimmer.install(primaryStage, () -> {
+        komm.platform.MemoryTrimmer.install(primaryStage, () -> {
             WebrtcRoomClient rtc = webrtcRoomClient;
             return rtc != null && (rtc.getCurrentChannelId() != null || rtc.isInChannel() || rtc.isScreenSharing());
         });
@@ -246,7 +241,7 @@ public class App extends Application {
         // WebRTC is NOT started here any more: WebrtcRoomClient starts its engine on the first voice
         // join or mic test and releases it again after a while out of voice (see ensureStarted).
         initializeGlobalHotkeys();
-        komm.utils.NotificationSounds.warmUp();
+        komm.audio.NotificationSounds.warmUp();
     }
 
     public static void startWebSocket() {
@@ -274,52 +269,24 @@ public class App extends Application {
     }
 
     private boolean tryAutoLogin() {
-        String refreshToken = loadRefreshToken();
-        if (refreshToken == null || refreshToken.isEmpty()) {
-            log.debug("No refresh token found, skipping auto-login");
-            return false;
-        }
-        // A saved token only exists on disk because a prior login opted into
-        // "Keep me signed in" — carry that choice forward for this session.
-        // Set before refreshAccessToken() below so the onRefreshTokenChanged
-        // listener persists the rotated token even from this very first refresh.
-        rememberMe = true;
+        // The refresh token earlier versions kept in a plain file
+        KommUtils.deleteLegacyToken();
         try {
-            services.hub().getTokenManager().setTokens(null, refreshToken);
-            services.hub().getTokenManager().refreshAccessToken();
+            if (!services.hub().resume()) {
+                log.debug("This computer is not signed in, skipping auto-login");
+                return false;
+            }
+            // There is a saved key only if an earlier login chose "Keep me signed in"
+            rememberMe = true;
             setUser(services.hub().getUserService().getCurrentUser());
             log.info("Auto-login successful for user: {}", user.getUsername());
             startWebSocket();
             return true;
         } catch (Exception e) {
+            // When the hub rejected the key it is forgotten already; after a network failure it is still there
             log.warn("Auto-login failed: {}", e.getMessage());
-            // TokenManager only nulls the refresh token itself when the server actually
-            // rejected it (401/403); a network-level failure leaves it intact so a retry
-            // next launch can still succeed. Only drop the on-disk copy in the former
-            // case — otherwise a hub outage at startup would permanently sign the user out.
-            boolean rejected = services.hub().getTokenManager().getRefreshToken() == null;
             rememberMe = false;
-            services.hub().getTokenManager().clearTokens();
-            if (rejected) KommUtils.clearSavedToken();
             return false;
-        }
-    }
-
-    public static String loadRefreshToken() {
-        File tokenFile = new File(Launcher.getCredentialsFile().toString());
-        if (!tokenFile.exists()) {
-            log.debug("Credentials file not found at: {}", tokenFile.getPath());
-            return null;
-        }
-        Properties props = new Properties();
-        try (FileInputStream in = new FileInputStream(tokenFile)) {
-            props.load(in);
-            String token = props.getProperty("refresh_token");
-            log.debug("Refresh token {}", token != null ? "loaded successfully" : "not found in credentials file");
-            return token;
-        } catch (IOException e) {
-            log.error("Failed to load refresh token: {}", e.getMessage());
-            return null;
         }
     }
 
@@ -334,10 +301,10 @@ public class App extends Application {
         cachedDirectMessagePage = null;
         permissionManager.clear();
         disconnectFromVoice();
+        // The server session lasts as long as its connection
+        services.disconnectInstallation();
         stopWebSocket();
-        services.hub().getTokenManager().clearTokens();
-        File tokenFile = new File(Launcher.getCredentialsFile().toString());
-        if (tokenFile.exists()) tokenFile.delete();
+        services.hub().logout();
         changePage(new LoginPage());
     }
 
@@ -663,10 +630,9 @@ public class App extends Application {
             shutdownStep(App::stopWebSocket, "stop WebSocket");
             shutdownStep(() -> GlobalHotkeyManager.getInstance().stop(), "stop global hotkeys");
             shutdownStep(() -> {
-                if (!rememberMe) return;
-                String refreshToken = services.hub().getTokenManager().getRefreshToken();
-                if (refreshToken != null) KommUtils.saveRefreshToken(refreshToken);
-            }, "save refresh token");
+                // Without "Keep me signed in" the key dies with the app, so the hub can forget the device
+                services.hub().logoutIfTemporary().orTimeout(3, java.util.concurrent.TimeUnit.SECONDS).join();
+            }, "sign this device out");
             shutdownStep(ServiceContainer::reset, "reset services");
             super.stop();
         } finally {
@@ -692,6 +658,6 @@ public class App extends Application {
         String code = Launcher.getPendingInviteCode();
         if (code == null || code.isBlank()) return;
         Launcher.clearPendingInviteCode();
-        Platform.runLater(() -> App.showModal(new komm.ui.modals.JoinViaInviteModal(code)));
+        Platform.runLater(() -> App.showModal(new komm.ui.modals.server.JoinViaInviteModal(code)));
     }
 }

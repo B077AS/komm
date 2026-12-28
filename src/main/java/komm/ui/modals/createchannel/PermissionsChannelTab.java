@@ -19,7 +19,7 @@ import javafx.scene.layout.VBox;
 import komm.App;
 import komm.model.dto.summary.ServerSummary;
 import komm.model.permissions.Permission;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.utils.IconColorUtil;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;

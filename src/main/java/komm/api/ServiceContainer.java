@@ -1,6 +1,6 @@
 package komm.api;
 
-import komm.utils.AppConfig;
+import komm.config.AppConfig;
 import lombok.Getter;
 
 import java.util.concurrent.ExecutorService;
@@ -63,7 +63,6 @@ public class ServiceContainer {
     public static void reset() {
         synchronized (ServiceContainer.class) {
             if (instance != null) {
-                instance.hub.logout();
                 if (instance.installation != null) {
                     instance.installation.close();
                 }

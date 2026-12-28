@@ -11,7 +11,7 @@ import javafx.collections.ListChangeListener;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
 import javafx.stage.Window;
-import komm.utils.UserSettings;
+import komm.config.UserSettings;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 

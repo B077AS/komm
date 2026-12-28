@@ -18,7 +18,7 @@ import komm.model.dto.response.InviteSummary;
 import komm.model.dto.summary.ServerSummary;
 import komm.ui.avatar.AvatarCache;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.modals.ConfirmationModal;
 import komm.ui.utils.IconColorUtil;
 import lombok.extern.slf4j.Slf4j;

@@ -5,7 +5,7 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.layout.BorderPane;
 import komm.ui.chat.DmChatSection;
 import komm.ui.sections.DirectMessageSidebarSection;
-import komm.utils.UserSettings;
+import komm.config.UserSettings;
 import lombok.Getter;
 
 import java.util.UUID;

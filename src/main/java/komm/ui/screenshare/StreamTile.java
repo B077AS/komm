@@ -18,7 +18,7 @@ import javafx.scene.shape.Circle;
 import javafx.util.Duration;
 import komm.App;
 import komm.ui.avatar.AvatarColor;
-import komm.utils.UserSettings;
+import komm.config.UserSettings;
 import lombok.Getter;
 import lombok.Setter;
 import org.kordamp.ikonli.feather.Feather;

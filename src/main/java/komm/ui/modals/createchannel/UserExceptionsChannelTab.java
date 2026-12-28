@@ -31,7 +31,7 @@ import komm.model.dto.summary.ServerMemberSummary;
 import komm.model.permissions.Permission;
 import komm.ui.avatar.AvatarCache;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;

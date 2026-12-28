@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import dev.onvoid.webrtc.media.MediaType;
 
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -78,7 +79,7 @@ public class ScreenShareClient {
      * track that never recovers (viewers stay on "Waiting for stream"). On X11 and
      * Windows the first frame is effectively instant, so this deferral is Wayland-only.
      */
-    private static final boolean WAYLAND = komm.utils.OS.isLinux()
+    private static final boolean WAYLAND = komm.platform.OS.isLinux()
             && (System.getenv("WAYLAND_DISPLAY") != null
                 || "wayland".equalsIgnoreCase(System.getenv("XDG_SESSION_TYPE")));
 
@@ -92,7 +93,7 @@ public class ScreenShareClient {
     private final PeerConnectionFactory factory;
     private final RTCPeerConnection publisherPc;
     private final LiveKitSignalingClient livekitSignaling;
-    /** Non-null when the call is end-to-end encrypted: every published sender gets its encryptor. */
+    /** The call's encryption: every published sender gets its encryptor. */
     private final VoiceE2ee e2ee;
 
     private VideoDesktopSource desktopSource;
@@ -113,7 +114,7 @@ public class ScreenShareClient {
     // ── Constructor ────────────────────────────────────────────────────────────
 
     /**
-     * @param e2ee the call's encryption session, or null for an unencrypted call
+     * @param e2ee the call's encryption session
      */
     public ScreenShareClient(PeerConnectionFactory factory,
                              RTCPeerConnection publisherPc,
@@ -122,7 +123,7 @@ public class ScreenShareClient {
         this.factory = factory;
         this.publisherPc = publisherPc;
         this.livekitSignaling = livekitSignaling;
-        this.e2ee = e2ee;
+        this.e2ee = Objects.requireNonNull(e2ee);
     }
 
     // ── Public API ─────────────────────────────────────────────────────────────
@@ -227,13 +228,11 @@ public class ScreenShareClient {
             }
             // addTrack creates the sender. Encryption, codec preference and bitrate settings are
             // applied before the offer goes out, so the first negotiation already uses them
-            // (and no frame is ever sent unencrypted in an encrypted call).
+            // (and no frame is ever sent unencrypted).
             sender = publisherPc.addTrack(track, List.of("screen-stream"));
             senderCodec = codec;
-            if (e2ee != null) {
-                RTCRtpSender s = sender;
-                s.setTransform(e2ee.createEncryptor(s::generateKeyFrame));
-            }
+            RTCRtpSender published = sender;
+            published.setTransform(e2ee.createEncryptor(published::generateKeyFrame));
             applyCodecPreferences();
             advertiseDependencyDescriptor();
             applyBitrateSettings();
@@ -594,7 +593,6 @@ public class ScreenShareClient {
     private void applyCodecPreferences() {
         VideoCodecChoice c = codec;
         if (sender == null || c == null || c.getSdpName() == null) return;
-        final boolean encrypted = e2ee != null;
         try {
             List<RTCRtpCodecCapability> all = factory.getRtpSenderCapabilities(MediaType.VIDEO).getCodecs();
             List<RTCRtpCodecCapability> ordered = new ArrayList<>(all.size());
@@ -604,14 +602,13 @@ public class ScreenShareClient {
             if (ordered.isEmpty()) {
                 log.warn("[ScreenShare] {} is not supported by this build — keeping the default codec order",
                         c.getDisplayName());
-                // An encrypted share still has to keep H.265 out, so carry on with the rest.
-                if (!encrypted) return;
+                // H.265 still has to be kept out, so carry on with the rest.
             }
             for (RTCRtpCodecCapability cap : all) {
                 if (c.getSdpName().equalsIgnoreCase(cap.getName())) continue;
                 // Encrypted share: never let negotiation fall back to a codec we can't encrypt
                 // (the encryptor would drop all its frames). RTX / RED / FEC entries stay.
-                if (encrypted && !VoiceE2ee.canEncrypt(cap.getName())) continue;
+                if (!VoiceE2ee.canEncrypt(cap.getName())) continue;
                 ordered.add(cap);
             }
             boolean applied = withTransceiverOf(sender, t -> t.setCodecPreferences(ordered));
@@ -628,7 +625,7 @@ public class ScreenShareClient {
      * what the SFU reads in the clear.)
      */
     private void advertiseDependencyDescriptor() {
-        if (e2ee == null || sender == null || (codec != VideoCodecChoice.AV1 && codec != VideoCodecChoice.VP9)) {
+        if (sender == null || (codec != VideoCodecChoice.AV1 && codec != VideoCodecChoice.VP9)) {
             return;
         }
         try {
@@ -712,9 +709,7 @@ public class ScreenShareClient {
         RTCRtpSender s = sender;
         sender = null;
         if (s == null) return;
-        if (e2ee != null) {
-            try { s.setTransform(null); } catch (Throwable ignored) {}
-        }
+        try { s.setTransform(null); } catch (Throwable ignored) {}
         try { publisherPc.removeTrack(s); } catch (Throwable ignored) {}
         try { s.dispose(); } catch (Throwable ignored) {} // addTrack() senders are not owned by the PC
     }

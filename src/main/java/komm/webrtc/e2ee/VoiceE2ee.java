@@ -9,10 +9,9 @@ import dev.onvoid.webrtc.e2ee.CryptoFailure;
 import dev.onvoid.webrtc.e2ee.CryptoStats;
 import dev.onvoid.webrtc.e2ee.KeyProvider;
 import komm.api.json.GsonProvider;
-import komm.websocket.InstallationWsClient;
 import komm.websocket.messages.WsMessageType;
-import komm.websocket.messages.payloads.E2eeAnnouncePayload;
-import komm.websocket.messages.payloads.E2eeKeyPayload;
+import komm.websocket.messages.payloads.voice.E2eeAnnouncePayload;
+import komm.websocket.messages.payloads.voice.E2eeKeyPayload;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -20,12 +19,15 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 
 /**
  * End-to-end encryption of one voice-channel session (one LiveKit room join).
@@ -53,7 +55,12 @@ import java.util.concurrent.TimeUnit;
  *       member who left can't decrypt anything that follows.</li>
  * </ol>
  * Every key pair, media key and participant id lives for one session only; a rejoin starts
- * from scratch. The public keys are not authenticated (see {@link KeySealer}).
+ * from scratch.
+ *
+ * <h3>Who is who</h3>
+ * The installation is not trusted with identities. Every public key travels with a signature by
+ * its owner's device key ({@link VoiceIdentity}); a peer gets our key, and we take theirs, only
+ * once that checks out against the hub and they are shown in the channel.
  */
 @Slf4j
 public final class VoiceE2ee implements AutoCloseable {
@@ -65,14 +72,20 @@ public final class VoiceE2ee implements AutoCloseable {
      * the key reaches them, so this covers the WebSocket relay round trip.
      */
     private static final long ACTIVATE_DELAY_MS = 1500;
+    /** A peer can be heard from before the channel list shows them, or while the hub can't be asked. */
+    private static final int ADMIT_ATTEMPTS = 30;
+    private static final long ADMIT_RETRY_MS = 1000;
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Gson gson = GsonProvider.get();
-    private final InstallationWsClient ws;
+    private final BiConsumer<WsMessageType, Object> ws;
+    private final VoiceIdentity identity;
     @Getter private final UUID channelId;
     private final UUID selfId;
     private final KeySealer sealer = new KeySealer();
+    /** Signature over {@link #sealer}'s public key. */
+    private final VoiceIdentity.Proof proof;
     private final KeyProvider keys;
     /** Holds the same keys as {@link #keys}, for the one codec that doesn't go through it. */
     private final H264FrameCrypto h264;
@@ -90,6 +103,11 @@ public final class VoiceE2ee implements AutoCloseable {
     private final Map<UUID, Peer> peers = new HashMap<>();
     /** SFrame participant id → the user who claimed it this session. */
     private final Map<Long, UUID> participantOwners = new HashMap<>();
+    /** User → the public key of theirs that was confirmed. */
+    private final Map<UUID, String> admitted = new HashMap<>();
+    /** How often a user left this session: what arrived before a departure is dropped. */
+    private final Map<UUID, Integer> departures = new HashMap<>();
+    private final Set<UUID> rejected = new HashSet<>();
     private boolean closed;
 
     private static final class Peer {
@@ -99,8 +117,10 @@ public final class VoiceE2ee implements AutoCloseable {
         long participantId = -1;
     }
 
-    public VoiceE2ee(InstallationWsClient ws, UUID channelId, UUID selfId) {
+    public VoiceE2ee(BiConsumer<WsMessageType, Object> ws, VoiceIdentity identity, UUID channelId, UUID selfId) {
         this.ws = ws;
+        this.identity = identity;
+        this.proof = identity.sign(sealer.publicKey());
         this.channelId = channelId;
         this.selfId = selfId;
         this.participantId = RANDOM.nextLong() & 0xFFFF_FFFFL;
@@ -120,8 +140,10 @@ public final class VoiceE2ee implements AutoCloseable {
     /** Arms our encryption key and announces our public key to the channel. */
     public synchronized void start() {
         armEncryptionKey(currentGeneration, currentKey);
-        ws.send(WsMessageType.E2EE_ANNOUNCE, E2eeAnnouncePayload.builder()
+        ws.accept(WsMessageType.E2EE_ANNOUNCE, E2eeAnnouncePayload.builder()
                 .publicKey(sealer.publicKey())
+                .deviceKey(proof.deviceKey())
+                .signature(proof.signature())
                 .build());
         log.info("[E2EE] Session started: channel={} participant={}", channelId, participantId);
     }
@@ -207,10 +229,9 @@ public final class VoiceE2ee implements AutoCloseable {
                 || selfId.equals(p.getUserId()) || p.getPublicKey() == null) {
             return;
         }
-        synchronized (this) {
-            if (closed) return;
-            learnPublicKey(p.getUserId(), p.getPublicKey());
-        }
+        VoiceIdentity.Proof theirs = new VoiceIdentity.Proof(p.getDeviceKey(), p.getSignature());
+        whenConfirmed(p.getUserId(), p.getPublicKey(), theirs,
+                () -> learnPublicKey(p.getUserId(), p.getPublicKey()));
     }
 
     public void onKey(JsonObject json) {
@@ -235,41 +256,118 @@ public final class VoiceE2ee implements AutoCloseable {
             return;
         }
 
-        synchronized (this) {
-            if (closed) return;
-            UUID owner = participantOwners.get(pid);
-            if (owner != null && !owner.equals(from)) {
-                log.warn("[E2EE] {} claimed participant id {} already used by {} — ignored", from, pid, owner);
-                return;
-            }
-            if (pid == participantId) {
-                log.warn("[E2EE] {} uses our own participant id {} — ignored", from, pid);
-                return;
-            }
-            Peer peer = peers.computeIfAbsent(from, k -> new Peer());
-            if (peer.participantId >= 0 && peer.participantId != pid) {
-                // They rejoined: their previous session's keys are dead.
-                forgetParticipant(peer.participantId);
-            }
-            peer.participantId = pid;
-            participantOwners.put(pid, from);
+        VoiceIdentity.Proof theirs = new VoiceIdentity.Proof(p.getDeviceKey(), p.getSignature());
+        whenConfirmed(from, p.getPublicKey(), theirs, () -> {
             try {
-                keys.setDecryptionKey(pid, generation, mediaKey);
-                h264.setDecryptionKey(pid, generation, mediaKey);
-                log.info("[E2EE] Key from {} (participant {}, generation {})", from, pid, generation);
-            } catch (IllegalArgumentException e) {
-                log.warn("[E2EE] Rejected key from {}: {}", from, e.getMessage());
+                acceptKey(from, pid, generation, mediaKey);
+                learnPublicKey(from, p.getPublicKey());
             } finally {
                 Arrays.fill(mediaKey, (byte) 0);
             }
-            learnPublicKey(from, p.getPublicKey());
+        });
+    }
+
+    /** Starts decrypting a confirmed peer's frames. Holds this. */
+    private void acceptKey(UUID from, long pid, int generation, byte[] mediaKey) {
+        UUID owner = participantOwners.get(pid);
+        if (owner != null && !owner.equals(from)) {
+            log.warn("[E2EE] {} claimed participant id {} already used by {} — ignored", from, pid, owner);
+            return;
         }
+        if (pid == participantId) {
+            log.warn("[E2EE] {} uses our own participant id {} — ignored", from, pid);
+            return;
+        }
+        Peer peer = peers.computeIfAbsent(from, k -> new Peer());
+        if (peer.participantId >= 0 && peer.participantId != pid) {
+            // They rejoined: their previous session's keys are dead.
+            forgetParticipant(peer.participantId);
+        }
+        peer.participantId = pid;
+        participantOwners.put(pid, from);
+        try {
+            keys.setDecryptionKey(pid, generation, mediaKey);
+            h264.setDecryptionKey(pid, generation, mediaKey);
+            log.info("[E2EE] Key from {} (participant {}, generation {})", from, pid, generation);
+        } catch (IllegalArgumentException e) {
+            log.warn("[E2EE] Rejected key from {}: {}", from, e.getMessage());
+        }
+    }
+
+    /** Whether a key of {@code userId}'s is in use for decrypting. */
+    public synchronized boolean hasKeyOf(UUID userId) {
+        Peer peer = peers.get(userId);
+        return peer != null && peer.participantId >= 0;
+    }
+
+    // ── Admission ────────────────────────────────────────────────────────────
+
+    /**
+     * Runs {@code then}, holding this, once {@code publicKey} is confirmed to be {@code userId}'s. Never if the
+     * signature is wrong or they leave first. Checked on the session's own thread: it asks the hub.
+     */
+    private synchronized void whenConfirmed(UUID userId, String publicKey, VoiceIdentity.Proof theirs, Runnable then) {
+        if (closed) return;
+        int departure = departures.getOrDefault(userId, 0);
+        scheduler.execute(() -> confirm(userId, publicKey, theirs, then, departure, 1));
+    }
+
+    private void confirm(UUID userId, String publicKey, VoiceIdentity.Proof theirs, Runnable then,
+                         int departure, int attempt) {
+        synchronized (this) {
+            if (stale(userId, departure)) return;
+            if (publicKey.equals(admitted.get(userId))) {
+                then.run();
+                return;
+            }
+        }
+        // Outside the lock: these wait for the hub and for the UI
+        boolean listed;
+        try {
+            if (!identity.verify(userId, publicKey, theirs)) {
+                reject(userId, "the signature does not match their account");
+                return;
+            }
+            listed = identity.isListed(userId);
+        } catch (Exception e) {
+            log.debug("[E2EE] Cannot check {} yet: {}", userId, e.toString());
+            listed = false;
+        }
+        synchronized (this) {
+            if (stale(userId, departure)) return;
+            if (listed) {
+                admitted.put(userId, publicKey);
+                then.run();
+                return;
+            }
+            if (attempt < ADMIT_ATTEMPTS) {
+                scheduler.schedule(() -> confirm(userId, publicKey, theirs, then, departure, attempt + 1),
+                        ADMIT_RETRY_MS, TimeUnit.MILLISECONDS);
+                return;
+            }
+        }
+        reject(userId, "they are not shown in the channel, or the hub could not be asked");
+    }
+
+    private boolean stale(UUID userId, int departure) {
+        return closed || departures.getOrDefault(userId, 0) != departure;
+    }
+
+    private void reject(UUID userId, String why) {
+        synchronized (this) {
+            if (closed || !rejected.add(userId)) return;
+        }
+        log.warn("[E2EE] Not exchanging keys with {}: {}", userId, why);
+        identity.rejected(userId);
     }
 
     /** A member left the channel: forget their keys and rotate ours. */
     public void onPeerLeft(UUID userId) {
         synchronized (this) {
             if (closed) return;
+            departures.merge(userId, 1, Integer::sum);
+            admitted.remove(userId);
+            rejected.remove(userId);
             Peer peer = peers.remove(userId);
             if (peer == null) return;
             if (peer.participantId >= 0) forgetParticipant(peer.participantId);
@@ -333,9 +431,11 @@ public final class VoiceE2ee implements AutoCloseable {
         try {
             KeySealer.Sealed sealed = sealer.seal(peer.publicKey, channelId, selfId, to,
                     participantId, generation, mediaKey);
-            ws.send(WsMessageType.E2EE_KEY, E2eeKeyPayload.builder()
+            ws.accept(WsMessageType.E2EE_KEY, E2eeKeyPayload.builder()
                     .toUserId(to)
                     .publicKey(sealer.publicKey())
+                    .deviceKey(proof.deviceKey())
+                    .signature(proof.signature())
                     .participantId(participantId)
                     .generation(generation)
                     .nonce(sealed.nonce())

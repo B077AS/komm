@@ -19,7 +19,7 @@ import javafx.scene.paint.Stop;
 import javafx.scene.shape.Circle;
 import javafx.scene.shape.Rectangle;
 import komm.ui.utils.IconColorUtil;
-import komm.utils.AppConfig;
+import komm.config.AppConfig;
 import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
@@ -242,7 +242,7 @@ public class InfoUserTab implements UserSettingsTab {
                 }
             } catch (Exception ignored) {}
             try {
-                ProcessBuilder pb = komm.utils.OS.isWindows()
+                ProcessBuilder pb = komm.platform.OS.isWindows()
                         ? new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url)
                         : new ProcessBuilder("xdg-open", url);
                 pb.start();

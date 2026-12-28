@@ -7,7 +7,7 @@ import komm.api.auth.TokenManager;
 import komm.model.dto.response.AttachmentUploadResponse;
 import komm.model.dto.response.MessageSearchResponse;
 import komm.model.dto.response.MessageWindowResponse;
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 
 import java.io.File;
 import java.lang.reflect.Type;

@@ -30,7 +30,7 @@ import javafx.scene.text.TextAlignment;
 import javafx.util.Duration;
 import komm.App;
 import komm.api.HttpStatusException;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.utils.IconColorUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.feather.Feather;
@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class EmailVerificationPage extends BorderPane {
 
     private final String email;
+    private final String password;
     private volatile String pendingCode;
     private Timeline countdownTimeline;
 
@@ -54,7 +55,7 @@ public class EmailVerificationPage extends BorderPane {
             return new Task<>() {
                 @Override
                 protected Void call() throws Exception {
-                    App.getServices().hub().verifyEmail(email, pendingCode);
+                    App.getServices().hub().verifyEmail(email, pendingCode, password);
                     return null;
                 }
             };
@@ -74,8 +75,9 @@ public class EmailVerificationPage extends BorderPane {
         }
     };
 
-    public EmailVerificationPage(String email) {
+    public EmailVerificationPage(String email, String password) {
         this.email = email;
+        this.password = password;
         buildUI();
     }
 

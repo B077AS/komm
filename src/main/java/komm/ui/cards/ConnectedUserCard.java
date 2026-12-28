@@ -33,12 +33,15 @@ import komm.AppState;
 import komm.model.dto.request.BanRequest;
 import komm.model.dto.summary.ChannelSummary;
 import komm.model.dto.summary.ChannelUserSummary;
+import komm.model.dto.summary.ServerMemberSummary;
+import komm.model.dto.summary.ServerSummary;
 import komm.model.permissions.Permission;
+import komm.model.permissions.PermissionManager;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.customnodes.CustomNotification;
-import komm.ui.customnodes.UserPingGraphPopup;
-import komm.ui.modals.AssignRoleModal;
-import komm.ui.modals.SendPokeModal;
+import komm.ui.notifications.CustomNotification;
+import komm.ui.ping.UserPingGraphPopup;
+import komm.ui.modals.member.AssignRoleModal;
+import komm.ui.modals.member.SendPokeModal;
 import komm.ui.pages.ServerPage;
 import komm.ui.chat.ChatSection;
 import komm.model.dto.summary.FriendSummary;
@@ -48,9 +51,9 @@ import komm.ui.sections.FriendsSection;
 import komm.ui.theme.ThemeManager;
 import komm.websocket.messages.WsMessageType;
 import org.kordamp.ikonli.feather.Feather;
-import komm.websocket.messages.payloads.DisconnectUserPayload;
-import komm.websocket.messages.payloads.ServerDeafenUserPayload;
-import komm.websocket.messages.payloads.ServerMuteUserPayload;
+import komm.websocket.messages.payloads.voice.DisconnectUserPayload;
+import komm.websocket.messages.payloads.voice.ServerDeafenUserPayload;
+import komm.websocket.messages.payloads.voice.ServerMuteUserPayload;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.*;
 
@@ -59,8 +62,11 @@ import javafx.scene.input.Dragboard;
 import javafx.scene.input.TransferMode;
 
 import java.io.ByteArrayInputStream;
+import java.util.List;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 public class ConnectedUserCard extends HBox {
 
     private boolean speaking = false;
@@ -361,7 +367,7 @@ public class ConnectedUserCard extends HBox {
         // ── Profile ───────────────────────────────────────────────────────
         MenuItem profileItem = new MenuItem("Profile");
         profileItem.setGraphic(new FontIcon((MaterialDesignA.ACCOUNT)));
-        profileItem.setOnAction(e -> App.showModal(new komm.ui.modals.UserProfileModal(user.getUserId())));
+        profileItem.setOnAction(e -> App.showModal(new komm.ui.modals.user.UserProfileModal(user.getUserId())));
         menu.getItems().add(profileItem);
 
         // ── Send Message ──────────────────────────────────────────────────
@@ -452,6 +458,8 @@ public class ConnectedUserCard extends HBox {
                 deafenRow.setPadding(new Insets(1, 4, 1, 4));
                 menu.getItems().add(new CustomMenuItem(deafenRow, false));
             }
+            enableIfRankedBelow(menu.getItems().subList(menu.getItems().size() - (canMute && canDeafen ? 2 : 1),
+                    menu.getItems().size()));
         }
 
         // ── View Ping ─────────────────────────────────────────────────────
@@ -499,6 +507,7 @@ public class ConnectedUserCard extends HBox {
                 disconnectItem.setGraphic(new FontIcon(MaterialDesignP.PHONE_HANGUP));
                 disconnectItem.setOnAction(e -> sendDisconnectUser());
                 menu.getItems().add(disconnectItem);
+                enableIfRankedBelow(List.of(disconnectItem));
             }
             if (canKick) {
                 MenuItem kickItem = new MenuItem("Kick");
@@ -515,6 +524,31 @@ public class ConnectedUserCard extends HBox {
         }
 
         return menu;
+    }
+
+    /**
+     * The server only lets a higher role act on somebody (the owner: anyone). The items stay disabled until their
+     * role is known.
+     */
+    private void enableIfRankedBelow(List<MenuItem> items) {
+        ServerSummary.Role myRole = App.getPermissionManager().getMyRole();
+        if (myRole == ServerSummary.Role.OWNER) return;
+        PermissionManager permissions = App.getPermissionManager();
+        List<MenuItem> gated = List.copyOf(items);
+        gated.forEach(item -> item.setDisable(true));
+
+        Thread.ofVirtual().start(() -> {
+            try {
+                ServerMemberSummary member = App.getServices().installation().getInstallationPermissionService()
+                        .getMember(user.getUserId());
+                ServerSummary.Role theirRole = ServerSummary.Role.valueOf(member.getBaseRole());
+                if (permissions.outranks(theirRole)) {
+                    Platform.runLater(() -> gated.forEach(item -> item.setDisable(false)));
+                }
+            } catch (Exception e) {
+                log.warn("Could not read the role of userId={}: {}", user.getUserId(), e.getMessage());
+            }
+        });
     }
 
     private void sendServerMute(boolean serverMicEnabled) {
