@@ -32,9 +32,7 @@ import java.util.UUID;
  * The AAD binds the key to its sender, recipient, call, participant id and generation, so the
  * relay can't replay a sealed key under another identity or generation.
  * <p>
- * What this does NOT give: authentication of the public keys themselves. They are
- * distributed by the installation, which could substitute its own (an active MITM).
- * Defeating that needs long-term identity keys and out-of-band verification.
+ * The public keys are authenticated by {@link VoiceIdentity}, not here.
  */
 public final class KeySealer {
 

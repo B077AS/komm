@@ -644,6 +644,12 @@ public class ChannelCard extends VBox {
     }
 
     /** Called on the FX thread from {@link komm.websocket.handlers.voice.ChannelJoinDeniedHandler}. */
+    /** The name shown for a user in this channel, null if they are not in it. */
+    public String listedName(UUID userId) {
+        ConnectedUserCard card = userCards.get(userId);
+        return card == null ? null : card.getUsername();
+    }
+
     public static void notifyJoinDenied(UUID channelId, String reason) {
         ChannelCard card = App.getCachedServerPage().getChannelSection()
                 .getChannelBoxes().get(channelId);

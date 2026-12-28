@@ -20,4 +20,7 @@ public class E2eeAnnouncePayload {
     private UUID userId;
     /** Base64 X.509-encoded X25519 public key. */
     private String publicKey;
+    /** The sender's device key and its signature over {@code publicKey}, see {@code VoiceIdentity}. */
+    private String deviceKey;
+    private String signature;
 }

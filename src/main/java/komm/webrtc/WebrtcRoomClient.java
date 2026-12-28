@@ -1,5 +1,10 @@
 package komm.webrtc;
 
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ExecutionException;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignS;
+import komm.webrtc.e2ee.VoiceIdentity;
+import komm.webrtc.e2ee.DeviceVoiceIdentity;
 import com.google.gson.Gson;
 import dev.onvoid.webrtc.*;
 import dev.onvoid.webrtc.media.Device;
@@ -129,7 +134,7 @@ public class WebrtcRoomClient {
     // ── End-to-end encryption ─────────────────────────────────────────────────
     /**
      * The current call's E2EE session, or null when the installation runs the call
-     * unencrypted (older servers / {@code komm.voice.e2ee=false}). One per room join:
+     * no call. Calls are never unencrypted. One per room join:
      * created in {@link #onVoiceTokenReceived}, closed with the peer connections.
      */
     private volatile VoiceE2ee e2ee;
@@ -499,8 +504,7 @@ public class WebrtcRoomClient {
             }
             wsClient.unregister(WsMessageType.CHANNEL_TOKEN);
             String token = voiceTokenPayload.getToken();
-            boolean encrypted = voiceTokenPayload.isE2ee();
-            submitChannelOp(() -> onVoiceTokenReceived(signalUrl, sslContext, token, channelId, encrypted));
+            submitChannelOp(() -> onVoiceTokenReceived(signalUrl, sslContext, token, channelId));
         });
 
         // Key exchange for the encrypted call; dispatched to whichever session is current
@@ -521,13 +525,9 @@ public class WebrtcRoomClient {
                 .build());
     }
 
-    /**
-     * @param encrypted true when the installation runs this call end-to-end encrypted
-     *                  ({@code CHANNEL_TOKEN.e2ee}); every sent frame is then SFrame-encrypted
-     *                  and every received one must decrypt.
-     */
+    /** Every sent frame is encrypted and every received one must decrypt. */
     public void onVoiceTokenReceived(String signalUrl, javax.net.ssl.SSLContext sslContext,
-                                     String token, UUID channelId, boolean encrypted) {
+                                     String token, UUID channelId) {
         // A still-newer join was requested while this token sat in the executor queue —
         // its own token is coming, so don't waste a full connect on a channel we've left.
         if (channelId != null && !channelId.equals(this.currentChannelId)) {
@@ -559,15 +559,15 @@ public class WebrtcRoomClient {
 
         // E2EE session first: announcing our public key now lets the peers' keys arrive
         // while LiveKit is still connecting.
-        VoiceE2ee session = null;
-        if (encrypted && channelId != null && App.getUser() != null) {
-            session = new VoiceE2ee(wsClient, channelId, App.getUser().getUserId());
-            e2ee = session;
-            session.start();
-        } else if (encrypted) {
-            log.warn("[E2EE] Encrypted call requested but no channel/user — joining unencrypted is not allowed, aborting");
+        if (channelId == null || App.getUser() == null) {
+            log.warn("[E2EE] No channel or user, so no call: it could not be encrypted");
             return;
         }
+        UUID selfId = App.getUser().getUserId();
+        VoiceE2ee session = new VoiceE2ee(wsClient::send,
+                voiceIdentity(currentServerId, channelId, selfId), channelId, selfId);
+        e2ee = session;
+        session.start();
 
         // The headless ADM keeps pumping across joins/leaves (started once in start()), so
         // there is no per-session playout stop/init cycle to race with peer-connection teardown.
@@ -655,7 +655,7 @@ public class WebrtcRoomClient {
         // without it no refresh tokens, speaker rings or participant changes arrive, so
         // rejoin the same channel instead of sitting in a half-working call.
         livekitSignaling.setOnConnectionLost(reason -> submitChannelOp(() ->
-                reconnectAfterSignalLoss(signalingRef, signalUrl, sslContext, channelId, encrypted, 1)));
+                reconnectAfterSignalLoss(signalingRef, signalUrl, sslContext, channelId, 1)));
 
         // A participant UPDATE just landed — re-process any audio m-lines that arrived
         // before their track SID → participant mapping (see handleRemoteAudioTrack).
@@ -741,7 +741,7 @@ public class WebrtcRoomClient {
      */
     private void reconnectAfterSignalLoss(LiveKitSignalingClient lost, String signalUrl,
                                           javax.net.ssl.SSLContext sslContext, UUID channelId,
-                                          boolean encrypted, int attempt) {
+                                          int attempt) {
         if (livekitSignaling != lost || channelId == null || !channelId.equals(currentChannelId)) return;
 
         String token = currentToken;
@@ -749,7 +749,7 @@ public class WebrtcRoomClient {
             log.warn("[Voice] LiveKit signaling lost — rejoining channel {} (attempt {}/{})",
                     channelId, attempt, SIGNAL_REJOIN_DELAYS_MS.length);
             try {
-                onVoiceTokenReceived(signalUrl, sslContext, token, channelId, encrypted);
+                onVoiceTokenReceived(signalUrl, sslContext, token, channelId);
                 return;
             } catch (RuntimeException e) {
                 log.warn("[Voice] Rejoin attempt {} failed: {}", attempt, e.getMessage());
@@ -760,7 +760,7 @@ public class WebrtcRoomClient {
         if (token != null && attempt < SIGNAL_REJOIN_DELAYS_MS.length) {
             CompletableFuture.delayedExecutor(SIGNAL_REJOIN_DELAYS_MS[attempt], TimeUnit.MILLISECONDS)
                     .execute(() -> submitChannelOp(() ->
-                            reconnectAfterSignalLoss(failed, signalUrl, sslContext, channelId, encrypted, attempt + 1)));
+                            reconnectAfterSignalLoss(failed, signalUrl, sslContext, channelId, attempt + 1)));
             return;
         }
 
@@ -1191,12 +1191,11 @@ public class WebrtcRoomClient {
             // re-used m-line just gets a fresh one. Video asks for a key frame once frames
             // decrypt again after a gap (the wrapper is kept for that, never disposed).
             VoiceE2ee session = e2ee;
-            if (session != null) {
-                if (track instanceof VideoTrack) {
-                    receiver.setTransform(session.createDecryptor(receiver::requestKeyFrame));
-                } else {
-                    receiver.setTransform(session.createDecryptor());
-                }
+            if (session == null) return; // the call is closing: nothing is played without a decryptor
+            if (track instanceof VideoTrack) {
+                receiver.setTransform(session.createDecryptor(receiver::requestKeyFrame));
+            } else {
+                receiver.setTransform(session.createDecryptor());
             }
 
             if (track instanceof AudioTrack remoteTrack) {
@@ -1923,6 +1922,39 @@ public class WebrtcRoomClient {
     }
 
     // ── End-to-end encryption ─────────────────────────────────────────────────
+
+    private VoiceIdentity voiceIdentity(UUID serverId, UUID channelId, UUID selfId) {
+        UUID installationId = App.getCachedServerPage().getServer().getInstallationId();
+        return new DeviceVoiceIdentity(App.getServices().hub().getAuth().deviceKey(),
+                installationId, serverId, channelId, selfId,
+                userId -> App.getServices().hub().getServerService().getDeviceKeys(serverId, userId),
+                userId -> listedName(channelId, userId) != null,
+                userId -> {
+                    String name = listedName(channelId, userId);
+                    Platform.runLater(() -> new CustomNotification("Participant Not Verified",
+                            "Could not confirm who " + (name != null ? name : "a participant")
+                                    + " is, so you can't hear each other.",
+                            new FontIcon(MaterialDesignS.SHIELD_ALERT)).showNotification());
+                });
+    }
+
+    /** The name the channel list shows for a user in {@code channelId}, null if it doesn't show them. */
+    private static String listedName(UUID channelId, UUID userId) {
+        CompletableFuture<String> name = new CompletableFuture<>();
+        Platform.runLater(() -> {
+            var page = App.getCachedServerPage();
+            var card = page == null ? null : page.getChannelSection().getChannelBoxes().get(channelId);
+            name.complete(card == null ? null : card.listedName(userId));
+        });
+        try {
+            return name.get(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException | TimeoutException e) {
+            return null;
+        }
+    }
 
     /** True while the current call is end-to-end encrypted. */
     public boolean isE2eeActive() {

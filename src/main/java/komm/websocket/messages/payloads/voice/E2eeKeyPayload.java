@@ -22,6 +22,9 @@ public class E2eeKeyPayload {
     private UUID toUserId;
     /** Sender's base64 X25519 public key. */
     private String publicKey;
+    /** The sender's device key and its signature over {@code publicKey}, see {@code VoiceIdentity}. */
+    private String deviceKey;
+    private String signature;
     /** Sender's SFrame participant id for this call (0..2^32-1). */
     private long participantId;
     /** Key generation, 0..255. */
