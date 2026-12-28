@@ -1,9 +1,9 @@
 package komm.websocket;
 
-import komm.utils.PingHistory;
-import komm.utils.PingLossTracker;
+import komm.ping.PingHistory;
+import komm.ping.PingLossTracker;
 import komm.websocket.messages.WsMessageType;
-import komm.websocket.messages.payloads.PingPayload;
+import komm.websocket.messages.payloads.ping.PingPayload;
 
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;

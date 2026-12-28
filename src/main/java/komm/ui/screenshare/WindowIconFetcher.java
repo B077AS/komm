@@ -1,7 +1,7 @@
 package komm.ui.screenshare;
 
 import com.sun.jna.Native;
-import komm.utils.OS;
+import komm.platform.OS;
 import com.sun.jna.Pointer;
 import com.sun.jna.platform.DesktopWindow;
 import com.sun.jna.platform.WindowUtils;

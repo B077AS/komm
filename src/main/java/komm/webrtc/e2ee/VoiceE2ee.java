@@ -11,8 +11,8 @@ import dev.onvoid.webrtc.e2ee.KeyProvider;
 import komm.api.json.GsonProvider;
 import komm.websocket.InstallationWsClient;
 import komm.websocket.messages.WsMessageType;
-import komm.websocket.messages.payloads.E2eeAnnouncePayload;
-import komm.websocket.messages.payloads.E2eeKeyPayload;
+import komm.websocket.messages.payloads.voice.E2eeAnnouncePayload;
+import komm.websocket.messages.payloads.voice.E2eeKeyPayload;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 

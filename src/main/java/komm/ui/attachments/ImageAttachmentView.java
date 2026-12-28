@@ -21,7 +21,7 @@ import komm.media.ImageProbe;
 import komm.media.MediaImages;
 import komm.media.MediaStore;
 import komm.ui.utils.FileChooserUtil;
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;

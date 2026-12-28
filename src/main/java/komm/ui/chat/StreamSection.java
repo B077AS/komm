@@ -3,7 +3,7 @@ package komm.ui.chat;
 import javafx.scene.layout.*;
 import komm.ui.screenshare.MultiStreamView;
 import java.util.List;
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 import lombok.extern.slf4j.Slf4j;
 
 /**

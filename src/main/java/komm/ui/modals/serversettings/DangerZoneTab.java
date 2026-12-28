@@ -13,7 +13,7 @@ import javafx.scene.layout.VBox;
 import komm.App;
 import komm.api.HttpStatusException;
 import komm.model.dto.summary.ServerSummary;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.modals.ConfirmationModal;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.javafx.FontIcon;

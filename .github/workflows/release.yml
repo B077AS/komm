@@ -75,11 +75,11 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "25"
@@ -91,7 +91,7 @@ jobs:
       - name: Build the client jar
         run: mvn -B -ntp clean package -Ppackage,prod
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: client-jar
           path: target/komm-${{ needs.version.outputs.version }}.jar
@@ -103,7 +103,7 @@ jobs:
       - name: Build the launcher jar (Windows and Linux natives)
         run: mvn -B -ntp -f launcher/pom.xml clean package -Pall-natives
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: launcher-jar
           path: launcher/target/komm-launcher.jar
@@ -123,17 +123,17 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "25"
           cache: maven
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: client-jar
           path: prebuilt
@@ -141,7 +141,7 @@ jobs:
       - name: Set version from the tag
         run: mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: launcher-jar
           path: launcher/target
@@ -192,11 +192,11 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.tag }}
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "25"
@@ -212,7 +212,7 @@ jobs:
           chmod +x appimagetool
           echo "APPIMAGETOOL=$PWD/appimagetool" >> "$GITHUB_ENV"
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: client-jar
           path: prebuilt
@@ -220,7 +220,7 @@ jobs:
       - name: Set version from the tag
         run: mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: launcher-jar
           path: launcher/target

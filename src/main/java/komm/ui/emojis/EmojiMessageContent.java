@@ -28,7 +28,7 @@ import komm.ui.mention.Mentions;
 import komm.ui.modals.ConfirmationModal;
 import komm.ui.profile.UserProfilePopup;
 import komm.ui.poll.PollMessageView;
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 import komm.ui.utils.IconColorUtil;
 import lombok.Getter;
 import lombok.Setter;
@@ -794,7 +794,7 @@ public class EmojiMessageContent extends VBox {
             // usually fails there, so shell out to the native URL handler.
             // (macOS is not a supported target, so no "open" branch here.)
             try {
-                ProcessBuilder pb = komm.utils.OS.isWindows()
+                ProcessBuilder pb = komm.platform.OS.isWindows()
                         ? new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", normalized)
                         : new ProcessBuilder("xdg-open", normalized);
                 pb.start();

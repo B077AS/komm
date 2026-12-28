@@ -25,8 +25,8 @@ import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignI;
 
 import komm.App;
-import komm.ui.customnodes.CustomNotification;
-import komm.ui.modals.AvatarPickerModal;
+import komm.ui.notifications.CustomNotification;
+import komm.ui.modals.user.AvatarPickerModal;
 import komm.ui.utils.FileChooserUtil;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;

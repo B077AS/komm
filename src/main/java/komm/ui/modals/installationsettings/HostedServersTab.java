@@ -19,7 +19,7 @@ import komm.api.HttpStatusException;
 import komm.model.dto.summary.InstallationSummary;
 import komm.model.dto.summary.ServerSummary;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignF;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignL;

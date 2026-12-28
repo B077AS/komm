@@ -4,10 +4,10 @@ import javafx.application.Platform;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import komm.model.dto.summary.ServerSummary;
-import komm.ui.customnodes.ToolBar;
+import komm.ui.sections.ToolBar;
 import komm.ui.sections.ChannelSection;
 import komm.ui.chat.ChatSection;
-import komm.utils.UserSettings;
+import komm.config.UserSettings;
 import lombok.Getter;
 
 public class ServerPage extends BorderPane {

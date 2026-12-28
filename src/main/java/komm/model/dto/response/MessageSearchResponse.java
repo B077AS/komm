@@ -1,6 +1,6 @@
 package komm.model.dto.response;
 
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 

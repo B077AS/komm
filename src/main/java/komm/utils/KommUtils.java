@@ -24,7 +24,7 @@ public class KommUtils {
 				}
 			} catch (Exception ignored) {}
 			try {
-				ProcessBuilder pb = komm.utils.OS.isWindows()
+				ProcessBuilder pb = komm.platform.OS.isWindows()
 						? new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url)
 						: new ProcessBuilder("xdg-open", url);
 				pb.start();

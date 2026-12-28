@@ -25,7 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 
-import static komm.utils.OS.isWindows;
+import static komm.platform.OS.isWindows;
 
 /**
  * Dark custom title bar for every Komm window.

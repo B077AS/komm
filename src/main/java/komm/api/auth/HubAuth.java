@@ -27,6 +27,8 @@ public class HubAuth {
     private final DeviceStore store;
 
     private volatile DeviceKey key;
+    /** Signed in with a key that was not saved: it is useless after this run. */
+    private volatile boolean temporary;
 
     /** Called when the hub no longer knows this device: it was removed, or the password was reset. */
     @Setter
@@ -57,6 +59,7 @@ public class HubAuth {
                             keep, nonce, sign(fresh, nonce)),
                     null, AuthResponse.class);
             key = fresh;
+            temporary = !keep;
             tokenManager.setAccessToken(session.getAccessToken());
             tokenManager.setRenewal(this::openSession);
             if (keep) store.save(fresh);
@@ -76,6 +79,7 @@ public class HubAuth {
         DeviceKey saved = store.load().orElse(null);
         if (saved == null) return false;
         key = saved;
+        temporary = false;
         tokenManager.setRenewal(this::openSession);
         openSession();
         return true;
@@ -99,6 +103,14 @@ public class HubAuth {
             }
             throw e;
         }
+    }
+
+    /**
+     * For when the app closes: signs out only if the key dies with it. A saved key stays, also when the hub could not
+     * be reached to sign in with it.
+     */
+    public CompletableFuture<Void> logoutIfTemporary() {
+        return temporary ? logout() : CompletableFuture.completedFuture(null);
     }
 
     /** Signs this device out. The app forgets it at once, the returned future tells the hub. */

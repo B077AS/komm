@@ -26,7 +26,7 @@ import komm.ui.avatar.AvatarColor;
 import komm.ui.mention.Mentions;
 import komm.ui.profile.UserProfilePopup;
 import komm.ui.utils.IconColorUtil;
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 import lombok.Getter;
 import lombok.Setter;
 import org.kordamp.ikonli.javafx.FontIcon;

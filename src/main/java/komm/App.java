@@ -30,7 +30,7 @@ import org.kordamp.ikonli.feather.Feather;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignL;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
@@ -47,10 +47,10 @@ import komm.ui.pages.LoginPage;
 import komm.ui.pages.ServerPage;
 import komm.ui.sections.ChannelSection;
 import komm.ui.utils.WindowChrome;
-import komm.utils.AppConfig;
-import komm.utils.GlobalHotkeyManager;
+import komm.config.AppConfig;
+import komm.input.GlobalHotkeyManager;
 import komm.utils.KommUtils;
-import komm.utils.UserSettings;
+import komm.config.UserSettings;
 import komm.webrtc.WebrtcRoomClient;
 import komm.websocket.AppWebSocketClient;
 import lombok.Getter;
@@ -230,7 +230,7 @@ public class App extends Application {
         // Once it is visible, the launcher (waiting in Jpack.whenShown) is told it can close.
         WindowChrome.show(primaryStage, komm.update.OnScreen::tellLauncher);
         // Minimized and not in a call: give heap and working set back to the OS.
-        komm.utils.MemoryTrimmer.install(primaryStage, () -> {
+        komm.platform.MemoryTrimmer.install(primaryStage, () -> {
             WebrtcRoomClient rtc = webrtcRoomClient;
             return rtc != null && (rtc.getCurrentChannelId() != null || rtc.isInChannel() || rtc.isScreenSharing());
         });
@@ -241,7 +241,7 @@ public class App extends Application {
         // WebRTC is NOT started here any more: WebrtcRoomClient starts its engine on the first voice
         // join or mic test and releases it again after a while out of voice (see ensureStarted).
         initializeGlobalHotkeys();
-        komm.utils.NotificationSounds.warmUp();
+        komm.audio.NotificationSounds.warmUp();
     }
 
     public static void startWebSocket() {
@@ -631,7 +631,7 @@ public class App extends Application {
             shutdownStep(() -> GlobalHotkeyManager.getInstance().stop(), "stop global hotkeys");
             shutdownStep(() -> {
                 // Without "Keep me signed in" the key dies with the app, so the hub can forget the device
-                if (!rememberMe) services.hub().logout().orTimeout(3, java.util.concurrent.TimeUnit.SECONDS).join();
+                services.hub().logoutIfTemporary().orTimeout(3, java.util.concurrent.TimeUnit.SECONDS).join();
             }, "sign this device out");
             shutdownStep(ServiceContainer::reset, "reset services");
             super.stop();
@@ -658,6 +658,6 @@ public class App extends Application {
         String code = Launcher.getPendingInviteCode();
         if (code == null || code.isBlank()) return;
         Launcher.clearPendingInviteCode();
-        Platform.runLater(() -> App.showModal(new komm.ui.modals.JoinViaInviteModal(code)));
+        Platform.runLater(() -> App.showModal(new komm.ui.modals.server.JoinViaInviteModal(code)));
     }
 }

@@ -1,5 +1,6 @@
 package komm.ui.sections;
 
+import komm.model.dto.summary.ServerMemberSummary;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -25,16 +26,16 @@ import komm.model.dto.summary.ServerSummary;
 import komm.ui.avatar.AvatarCache;
 import komm.ui.cards.ChannelCard;
 import komm.model.dto.summary.InstallationSummary;
-import komm.ui.modals.BotsModal;
-import komm.ui.modals.CreateChannelModal;
-import komm.ui.modals.CreateDecorationChannelModal;
-import komm.ui.modals.CreateInviteModal;
-import komm.ui.modals.EditServerModal;
-import komm.ui.modals.ServerInfoModal;
+import komm.ui.bots.BotsModal;
+import komm.ui.modals.createchannel.CreateChannelModal;
+import komm.ui.modals.createchannel.CreateDecorationChannelModal;
+import komm.ui.modals.server.CreateInviteModal;
+import komm.ui.modals.serversettings.EditServerModal;
+import komm.ui.modals.server.ServerInfoModal;
 import komm.ui.cards.ConnectedUserCard;
 import komm.websocket.messages.UserSessionEntry;
 import komm.websocket.messages.WsMessageType;
-import komm.websocket.messages.payloads.MoveMemberPayload;
+import komm.websocket.messages.payloads.voice.MoveMemberPayload;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
@@ -59,7 +60,7 @@ import komm.api.tls.HubCaTrust;
 import komm.model.dto.response.ServerOverviewResponse;
 import komm.model.permissions.Permission;
 import komm.model.permissions.PermissionManager;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.pages.HomePage;
 import komm.ui.utils.IconColorUtil;
 
@@ -469,15 +470,31 @@ public class ChannelSection extends VBox {
         });
     }
 
+    /** A dragged card cannot know yet whether the move is allowed, so the role is looked up on the drop. */
     private void sendMoveMember(UUID targetUserId, UUID destinationChannelId) {
-        try {
-            App.getServices().installation().getWsClient().send(
-                    WsMessageType.MOVE_MEMBER,
-                    MoveMemberPayload.builder()
-                            .targetUserId(targetUserId)
-                            .destinationChannelId(destinationChannelId)
-                            .build());
-        } catch (Exception ignored) {}
+        Thread.ofVirtual().start(() -> {
+            try {
+                PermissionManager permissions = App.getPermissionManager();
+                if (permissions.getMyRole() != ServerSummary.Role.OWNER) {
+                    ServerMemberSummary member = App.getServices().installation().getInstallationPermissionService()
+                            .getMember(targetUserId);
+                    if (!permissions.outranks(ServerSummary.Role.valueOf(member.getBaseRole()))) {
+                        Platform.runLater(() -> new CustomNotification("Cannot Move",
+                                "You can only move members ranked below you.",
+                                new FontIcon(MaterialDesignC.CLOSE)).showNotification());
+                        return;
+                    }
+                }
+                App.getServices().installation().getWsClient().send(
+                        WsMessageType.MOVE_MEMBER,
+                        MoveMemberPayload.builder()
+                                .targetUserId(targetUserId)
+                                .destinationChannelId(destinationChannelId)
+                                .build());
+            } catch (Exception e) {
+                log.warn("Could not move userId={}: {}", targetUserId, e.getMessage());
+            }
+        });
     }
 
     private void saveChannelOrder() {

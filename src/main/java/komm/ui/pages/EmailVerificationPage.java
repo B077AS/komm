@@ -30,7 +30,7 @@ import javafx.scene.text.TextAlignment;
 import javafx.util.Duration;
 import komm.App;
 import komm.api.HttpStatusException;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.utils.IconColorUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.feather.Feather;

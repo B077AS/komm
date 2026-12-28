@@ -21,7 +21,7 @@ import komm.api.HttpStatusException;
 import komm.model.dto.summary.FriendSummary;
 import komm.ui.avatar.AvatarCache;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.modals.ConfirmationModal;
 import komm.ui.pages.HomePage;
 import komm.ui.utils.IconColorUtil;

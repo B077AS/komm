@@ -1,6 +1,6 @@
 package komm.webrtc.pipeline;
 
-import komm.utils.OS;
+import komm.platform.OS;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.sound.sampled.*;

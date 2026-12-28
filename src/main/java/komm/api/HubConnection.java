@@ -75,6 +75,10 @@ public class HubConnection {
         auth.resendVerification(email);
     }
 
+    public CompletableFuture<Void> logoutIfTemporary() {
+        return auth.logoutIfTemporary();
+    }
+
     public CompletableFuture<Void> logout() {
         return auth.logout();
     }

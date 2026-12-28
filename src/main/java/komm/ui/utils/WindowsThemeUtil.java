@@ -1,7 +1,7 @@
 package komm.ui.utils;
 
 import com.sun.jna.Native;
-import komm.utils.OS;
+import komm.platform.OS;
 import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.platform.win32.WinDef.LPARAM;
 import com.sun.jna.platform.win32.WinDef.WPARAM;

@@ -13,7 +13,7 @@ import javafx.scene.shape.*;
 import komm.App;
 import komm.api.HttpStatusException;
 import komm.model.dto.summary.InstallationAccessTokenSummary;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.modals.ConfirmationModal;
 import komm.ui.utils.IconColorUtil;
 import org.kordamp.ikonli.javafx.FontIcon;

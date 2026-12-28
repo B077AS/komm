@@ -1,6 +1,6 @@
 package komm;
 
-import komm.utils.OS;
+import komm.platform.OS;
 import lombok.Getter;
 
 import java.io.IOException;

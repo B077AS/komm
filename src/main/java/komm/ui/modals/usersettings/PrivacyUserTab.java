@@ -16,7 +16,7 @@ import komm.api.HttpStatusException;
 import komm.model.dto.request.UserUpdateRequest;
 import komm.model.dto.summary.MainUserSummary;
 import komm.model.dto.summary.MainUserSummary.DmPrivacy;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;

@@ -24,7 +24,7 @@ import komm.ui.mention.MentionSuggestBar;
 import komm.ui.mention.Mentions;
 import komm.ui.utils.FileChooserUtil;
 import komm.ui.utils.IconColorUtil;
-import komm.websocket.messages.payloads.MessageReceivedPayload;
+import komm.websocket.messages.payloads.chat.MessageReceivedPayload;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;

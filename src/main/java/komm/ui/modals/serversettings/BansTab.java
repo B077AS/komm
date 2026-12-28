@@ -27,7 +27,7 @@ import komm.model.dto.summary.ServerMemberSummary;
 import komm.model.dto.summary.ServerSummary;
 import komm.ui.avatar.AvatarCache;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.customnodes.CustomNotification;
+import komm.ui.notifications.CustomNotification;
 import komm.ui.modals.ConfirmationModal;
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.javafx.FontIcon;

@@ -16,7 +16,7 @@ import komm.model.dto.response.UserStatusDto;
 import komm.model.dto.summary.MainUserSummary.UserStatus;
 import komm.ui.avatar.AvatarCache;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.modals.UserProfileModal;
+import komm.ui.modals.user.UserProfileModal;
 
 import java.io.ByteArrayInputStream;
 import java.util.List;

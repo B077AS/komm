@@ -1,6 +1,6 @@
 package komm.api.tls;
 
-import komm.utils.AppConfig;
+import komm.config.AppConfig;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.net.ssl.SSLContext;

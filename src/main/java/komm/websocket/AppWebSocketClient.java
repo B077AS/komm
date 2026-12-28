@@ -1,17 +1,27 @@
 package komm.websocket;
 
+import komm.websocket.handlers.dm.DmConversationDeletedHandler;
+import komm.websocket.handlers.dm.DmConversationHiddenHandler;
+import komm.websocket.handlers.dm.DmDeletedHandler;
+import komm.websocket.handlers.dm.DmEditedHandler;
+import komm.websocket.handlers.dm.DmReactionAddedHandler;
+import komm.websocket.handlers.dm.DmReactionRemovedHandler;
+import komm.websocket.handlers.dm.DmReceivedHandler;
+import komm.websocket.handlers.dm.DmSendRejectedHandler;
+import komm.websocket.handlers.dm.DmTypingHandler;
+import komm.websocket.handlers.installation.InstallationDeletedHandler;
+import komm.websocket.handlers.server.ServerDeletedHandler;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import komm.api.auth.TokenManager;
 import komm.api.json.GsonProvider;
-import komm.websocket.handlers.*;
-import komm.websocket.handlers.FriendRequestAcceptedHandler;
-import komm.websocket.handlers.FriendRequestCancelledHandler;
-import komm.websocket.handlers.FriendRequestDeclinedHandler;
-import komm.websocket.handlers.FriendRequestReceivedHandler;
-import komm.websocket.handlers.FriendRemovedHandler;
-import komm.websocket.handlers.VoiceConnectedUsersUpdateHandler;
+import komm.websocket.handlers.friend.FriendRequestAcceptedHandler;
+import komm.websocket.handlers.friend.FriendRequestCancelledHandler;
+import komm.websocket.handlers.friend.FriendRequestDeclinedHandler;
+import komm.websocket.handlers.friend.FriendRequestReceivedHandler;
+import komm.websocket.handlers.friend.FriendRemovedHandler;
+import komm.websocket.handlers.voice.VoiceConnectedUsersUpdateHandler;
 import komm.websocket.interfaces.WsInboundMessageHandler;
 import komm.websocket.messages.WsMessageType;
 import lombok.extern.slf4j.Slf4j;
@@ -58,9 +68,9 @@ public class AppWebSocketClient implements WsConnection.Listener {
                 new FriendRequestCancelledHandler(),
                 new FriendRemovedHandler(),
                 new VoiceConnectedUsersUpdateHandler(),
-                new komm.websocket.handlers.ChannelJoinDeniedHandler(),
-                new komm.websocket.handlers.UserStatusUpdatedHandler(),
-                new komm.websocket.handlers.UserAvatarUpdatedHandler(),
+                new komm.websocket.handlers.voice.ChannelJoinDeniedHandler(),
+                new komm.websocket.handlers.user.UserStatusUpdatedHandler(),
+                new komm.websocket.handlers.user.UserAvatarUpdatedHandler(),
                 new DmReceivedHandler(),
                 new DmSendRejectedHandler(),
                 new DmDeletedHandler(),

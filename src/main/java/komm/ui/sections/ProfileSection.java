@@ -20,11 +20,11 @@ import komm.model.dto.request.UserUpdateRequest;
 import komm.model.dto.summary.MainUserSummary;
 import komm.model.dto.summary.MainUserSummary.UserStatus;
 import komm.ui.avatar.AvatarColor;
-import komm.ui.customnodes.StatusComboBox;
-import komm.ui.customnodes.StatusMessageEditor;
+import komm.ui.controls.StatusComboBox;
+import komm.ui.controls.StatusMessageEditor;
 import komm.ui.utils.IconColorUtil;
-import komm.ui.modals.EditUserModal;
-import komm.utils.AudioDeviceService;
+import komm.ui.modals.usersettings.EditUserModal;
+import komm.audio.AudioDeviceService;
 
 import lombok.extern.slf4j.Slf4j;
 import org.kordamp.ikonli.Ikon;
@@ -99,7 +99,7 @@ public class ProfileSection extends VBox {
     // ─── Public refresh — called after a confirmed save in EditUserModal ──────
 
     public void refreshDeviceSelections() {
-        var us = komm.utils.UserSettings.getInstance();
+        var us = komm.config.UserSettings.getInstance();
         audioService.updateSelection(us.getInputDevice(), us.getOutputDevice());
     }
 

@@ -1,6 +1,6 @@
 package komm.update;
 
-import komm.utils.OS;
+import komm.platform.OS;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
